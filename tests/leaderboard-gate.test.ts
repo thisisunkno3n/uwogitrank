@@ -42,7 +42,6 @@ describe("leaderboard onboarding gate", () => {
       periodRaw: "all",
       facultyRaw: null,
       programRaw: null,
-      viewerId: null,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -91,7 +90,6 @@ describe("leaderboard onboarding gate", () => {
       periodRaw: "all",
       facultyRaw: null,
       programRaw: null,
-      viewerId: null,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -151,7 +149,7 @@ describe("postgres pooler settings", () => {
   it("disables prepared statements and pipelining for the Supabase transaction pooler", () => {
     const options = postgresClientOptions(testConfig({ DATABASE_URL: "postgresql://example" }));
     expect(options.prepare).toBe(false);
-    expect(options.max).toBe(1);
+    expect(options.max).toBe(3);
     expect(options.max_pipeline).toBe(1);
     expect(options.connect_timeout).toBe(8);
     expect(options.idle_timeout).toBe(5);

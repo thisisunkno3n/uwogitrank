@@ -153,7 +153,6 @@ describe("profile validation and display", () => {
       periodRaw: "all",
       facultyRaw: "ivey",
       programRaw: "hba",
-      viewerId: null,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -207,7 +206,7 @@ describe("profile validation and display", () => {
     );
     expect(deleted.status).toBe(200);
     expect(((await deleted.json()) as { customAvatarUrl: string | null }).customAvatarUrl).toBeNull();
-    const account = await myAccount(store, (await store.getUserById(user.id))!, config.publicAppUrl, NOW);
+    const account = await myAccount(store, user.id);
     expect(account.effectiveAvatarUrl).toBeNull();
   });
 });

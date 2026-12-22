@@ -51,13 +51,27 @@ describe("base path", () => {
     ]);
   });
 
-  it("never leaves a root-relative URL outside withBasePath in the UI", async () => {
+  it("leaves the prefix to Link, and never leaves a root-relative URL without one elsewhere in the UI", async () => {
     const dir = path.join(process.cwd(), "src/ui");
     for (const name of await readdir(dir)) {
       const source = await readFile(path.join(dir, name), "utf8");
-      expect(source, name).not.toMatch(/(?:href|src)=(?:"\/|\{"\/|\{`\/)/);
+      const plain = source.replace(/<Link\b[^>]*?href=(?:"[^"]*"|\{[^\n]*\})/g, "");
+      expect(plain, name).not.toMatch(/(?:href|src)=(?:"\/|\{"\/|\{`\/)/);
+      expect(source, name).not.toMatch(/<Link\b[^>]*?withBasePath/);
       expect(source, name).not.toMatch(/fetch\((?:"|`)\//);
       expect(source, name).not.toMatch(/location\.(?:assign|replace)\((?:"|`)\/|location\.href = (?:"|`)\//);
+    }
+  });
+
+  it("opens every page through Link, so a page switch never reloads the document", async () => {
+    const dir = path.join(process.cwd(), "src/ui");
+    for (const name of (await readdir(dir)).filter((item) => item.endsWith(".tsx"))) {
+      const source = await readFile(path.join(dir, name), "utf8");
+      const anchors = source.match(/<a\b[^>]*?href=\{withBasePath\([^\n]*/g) ?? [];
+      // Filter pills and Join steps are the exceptions: they change the current page in place.
+      const allowed = anchors.filter((anchor) => anchor.includes("key="));
+      expect(anchors, name).toEqual(allowed);
+      expect(source, name).not.toContain("window.location.replace");
     }
   });
 
