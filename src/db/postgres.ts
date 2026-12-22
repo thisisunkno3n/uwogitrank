@@ -6,11 +6,14 @@ import { isGitHubLogin } from "@/domain/login";
 import { pairKey } from "@/domain/pair";
 import { isUniqueViolation, StoreError } from "@/db/errors";
 import type {
+  AccountRecord,
   BattleRecord,
+  BoardEntry,
   DisplayPreference,
   GithubIdentityInput,
   GithubStatsRecord,
   ProfilePatch,
+  PublicEntry,
   SnapshotRecord,
   Store,
   UserRecord,
@@ -86,6 +89,26 @@ interface SnapshotRow {
   elo: number;
   rank_score: number;
 }
+
+interface BoardRow extends UserRow {
+  stats: StatsRow | null;
+  baseline?: SnapshotRow | null;
+  endorsements: number;
+}
+
+const PROFILE_COLUMNS: Record<keyof ProfilePatch, string> = {
+  facultySlug: "faculty_slug",
+  programSlug: "program_slug",
+  secondaryFacultySlug: "secondary_faculty_slug",
+  secondaryProgramSlug: "secondary_program_slug",
+  fullName: "full_name",
+  alias: "alias",
+  displayPreference: "display_preference",
+  xUrl: "x_url",
+  linkedinUrl: "linkedin_url",
+  websiteUrl: "website_url",
+  customAvatarUrl: "custom_avatar_url",
+};
 
 interface BattleRow {
   id: string;
@@ -175,6 +198,15 @@ function mapSnapshot(row: SnapshotRow): SnapshotRecord {
     endorsements: row.endorsements,
     elo: row.elo,
     rankScore: Number(row.rank_score),
+  };
+}
+
+function mapBoardEntry(row: BoardRow): BoardEntry {
+  return {
+    user: mapUser(row),
+    stats: row.stats ? mapStats(row.stats) : null,
+    endorsements: Number(row.endorsements),
+    baseline: row.baseline ? mapSnapshot(row.baseline) : null,
   };
 }
 
@@ -306,6 +338,75 @@ export class PostgresStore implements Store {
     return rows.map(mapUser);
   }
 
+  async listBoardEntries(windowStart: string | null): Promise<BoardEntry[]> {
+    // The newest snapshot on or before the window start, else the student's first one.
+    // Each branch reads one row through the (user_id, captured_on) primary key.
+    const baseline = windowStart
+      ? this.sql`(
+          select to_jsonb(s) from (
+            (select * from stat_snapshots
+              where user_id = u.id and captured_on <= ${windowStart}::date
+              order by captured_on desc limit 1)
+            union all
+            (select * from stat_snapshots
+              where user_id = u.id and captured_on > ${windowStart}::date
+              order by captured_on asc limit 1)
+          ) s
+          order by s.captured_on asc limit 1
+        )`
+      : this.sql`null::jsonb`;
+    const rows = await this.sql<BoardRow[]>`
+      select u.*, to_jsonb(g) as stats, coalesce(e.count, 0) as endorsements, ${baseline} as baseline
+      from users u
+      left join github_stats g on g.user_id = u.id
+      left join (
+        select endorsee_id, count(*)::int as count from endorsements group by endorsee_id
+      ) e on e.endorsee_id = u.id
+      where u.verified_at is not null
+        and u.onboarding_completed_at is not null
+        and u.faculty_slug is not null
+        and u.program_slug is not null
+    `;
+    return rows.map(mapBoardEntry);
+  }
+
+  async getPublicEntry(login: string, viewerId: string | null): Promise<PublicEntry | null> {
+    const [row] = await this.sql<(BoardRow & { endorsed_by_viewer: boolean })[]>`
+      select u.*, to_jsonb(g) as stats,
+        (select count(*)::int from endorsements where endorsee_id = u.id) as endorsements,
+        exists (
+          select 1 from endorsements where endorser_id = ${viewerId}::uuid and endorsee_id = u.id
+        ) as endorsed_by_viewer
+      from users u
+      left join github_stats g on g.user_id = u.id
+      where lower(u.login) = ${login.toLowerCase()}
+        and u.verified_at is not null
+        and u.onboarding_completed_at is not null
+        and u.faculty_slug is not null
+        and u.program_slug is not null
+    `;
+    return row ? { ...mapBoardEntry(row), endorsedByViewer: row.endorsed_by_viewer } : null;
+  }
+
+  async getAccount(userId: string): Promise<AccountRecord | null> {
+    const [row] = await this.sql<(BoardRow & { email: string | null; endorsed: string[] })[]>`
+      select u.*, to_jsonb(g) as stats,
+        (select email from verified_emails where user_id = u.id order by verified_at desc limit 1) as email,
+        (select count(*)::int from endorsements where endorsee_id = u.id) as endorsements,
+        (
+          select coalesce(jsonb_agg(t.login order by lower(t.login)), '[]'::jsonb)
+          from endorsements e join users t on t.id = e.endorsee_id
+          where e.endorser_id = u.id
+        ) as endorsed
+      from users u
+      left join github_stats g on g.user_id = u.id
+      where u.id = ${userId}::uuid
+    `;
+    if (!row) return null;
+    const { user, stats, endorsements } = mapBoardEntry(row);
+    return { user, stats, endorsements, email: row.email, endorsed: row.endorsed };
+  }
+
   async listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]> {
     const start = startOfUtcDay(today);
     const rows = await this.sql<UserRow[]>`
@@ -343,39 +444,13 @@ export class PostgresStore implements Store {
   }
 
   async updateProfile(userId: string, patch: ProfilePatch, now: Date): Promise<UserRecord> {
-    const current = await this.getUserById(userId);
-    if (!current) throw new StoreError("not_found");
-    const next = {
-      facultySlug: patch.facultySlug !== undefined ? patch.facultySlug : current.facultySlug,
-      programSlug: patch.programSlug !== undefined ? patch.programSlug : current.programSlug,
-      secondaryFacultySlug:
-        patch.secondaryFacultySlug !== undefined ? patch.secondaryFacultySlug : current.secondaryFacultySlug,
-      secondaryProgramSlug:
-        patch.secondaryProgramSlug !== undefined ? patch.secondaryProgramSlug : current.secondaryProgramSlug,
-      fullName: patch.fullName !== undefined ? patch.fullName : current.fullName,
-      alias: patch.alias !== undefined ? patch.alias : current.alias,
-      displayPreference: patch.displayPreference !== undefined ? patch.displayPreference : current.displayPreference,
-      xUrl: patch.xUrl !== undefined ? patch.xUrl : current.xUrl,
-      linkedinUrl: patch.linkedinUrl !== undefined ? patch.linkedinUrl : current.linkedinUrl,
-      websiteUrl: patch.websiteUrl !== undefined ? patch.websiteUrl : current.websiteUrl,
-      customAvatarUrl: patch.customAvatarUrl !== undefined ? patch.customAvatarUrl : current.customAvatarUrl,
-    };
+    const columns: Record<string, string | null> = { updated_at: now.toISOString() };
+    for (const [field, column] of Object.entries(PROFILE_COLUMNS) as [keyof ProfilePatch, string][]) {
+      const value = patch[field];
+      if (value !== undefined) columns[column] = value;
+    }
     const [row] = await this.sql<UserRow[]>`
-      update users
-      set faculty_slug = ${next.facultySlug},
-          program_slug = ${next.programSlug},
-          secondary_faculty_slug = ${next.secondaryFacultySlug},
-          secondary_program_slug = ${next.secondaryProgramSlug},
-          full_name = ${next.fullName},
-          alias = ${next.alias},
-          display_preference = ${next.displayPreference},
-          x_url = ${next.xUrl},
-          linkedin_url = ${next.linkedinUrl},
-          website_url = ${next.websiteUrl},
-          custom_avatar_url = ${next.customAvatarUrl},
-          updated_at = ${now.toISOString()}::timestamptz
-      where id = ${userId}::uuid
-      returning *
+      update users set ${this.sql(columns)} where id = ${userId}::uuid returning *
     `;
     if (!row) throw new StoreError("not_found");
     return mapUser(row);
@@ -435,13 +510,6 @@ export class PostgresStore implements Store {
   async getVerifiedEmail(email: string): Promise<VerifiedEmailRecord | null> {
     const [row] = await this.sql<EmailRow[]>`
       select * from verified_emails where email = ${email.trim().toLowerCase()}
-    `;
-    return row ? mapEmail(row) : null;
-  }
-
-  async verifiedEmailForUser(userId: string): Promise<VerifiedEmailRecord | null> {
-    const [row] = await this.sql<EmailRow[]>`
-      select * from verified_emails where user_id = ${userId}::uuid order by verified_at desc limit 1
     `;
     return row ? mapEmail(row) : null;
   }
@@ -565,26 +633,9 @@ export class PostgresStore implements Store {
     return counts;
   }
 
-  async endorsedEndorseeIds(endorserId: string): Promise<Set<string>> {
-    const rows = await this.sql<{ endorsee_id: string }[]>`
-      select endorsee_id from endorsements where endorser_id = ${endorserId}::uuid
-    `;
-    return new Set(rows.map((row) => row.endorsee_id));
-  }
-
   async getGithubStats(userId: string): Promise<GithubStatsRecord | null> {
     const [row] = await this.sql<StatsRow[]>`select * from github_stats where user_id = ${userId}::uuid`;
     return row ? mapStats(row) : null;
-  }
-
-  async githubStatsFor(userIds: readonly string[]): Promise<Map<string, GithubStatsRecord>> {
-    const map = new Map<string, GithubStatsRecord>();
-    if (userIds.length === 0) return map;
-    const rows = await this.sql<StatsRow[]>`
-      select * from github_stats where user_id::text in ${this.sql([...userIds])}
-    `;
-    for (const row of rows) map.set(row.user_id, mapStats(row));
-    return map;
   }
 
   async saveGithubSuccess(stats: GithubStatsRecord): Promise<void> {
@@ -614,32 +665,6 @@ export class PostgresStore implements Store {
       select * from stat_snapshots where user_id = ${userId}::uuid order by captured_on asc
     `;
     return rows.map(mapSnapshot);
-  }
-
-  async snapshotCandidates(userIds: readonly string[], windowStart: string): Promise<Map<string, SnapshotRecord[]>> {
-    const map = new Map<string, SnapshotRecord[]>();
-    for (const id of userIds) map.set(id, []);
-    if (userIds.length === 0) return map;
-    const ids = [...userIds];
-    const boundary = await this.sql<SnapshotRow[]>`
-      select distinct on (user_id) *
-      from stat_snapshots
-      where user_id::text in ${this.sql(ids)} and captured_on <= ${windowStart}::date
-      order by user_id, captured_on desc
-    `;
-    const earliest = await this.sql<SnapshotRow[]>`
-      select distinct on (user_id) *
-      from stat_snapshots
-      where user_id::text in ${this.sql(ids)}
-      order by user_id, captured_on asc
-    `;
-    for (const row of [...earliest, ...boundary]) {
-      const snapshot = mapSnapshot(row);
-      const list = map.get(snapshot.userId) ?? [];
-      if (!list.some((item) => item.capturedOn === snapshot.capturedOn)) list.push(snapshot);
-      map.set(snapshot.userId, list);
-    }
-    return map;
   }
 
   async recordRefresh(stats: GithubStatsRecord, snapshot: SnapshotRecord): Promise<void> {

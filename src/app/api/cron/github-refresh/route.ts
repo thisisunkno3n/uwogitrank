@@ -2,6 +2,7 @@ import { readConfig } from "@/config";
 import { createGitHubClient } from "@/github/client";
 import { createStore } from "@/db/createStore";
 import { handleCron } from "@/server/cronHandler";
+import { nextPublicCache } from "@/server/publicCache";
 import { respond } from "@/server/respond";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
       now: () => new Date(),
       timeBudgetMs: 240_000,
       limit: 100,
+      onUpdated: nextPublicCache.purge,
       continueJob: async (url) => {
         const response = await fetch(url, {
           headers: { authorization: `Bearer ${config.cronSecret ?? ""}` },

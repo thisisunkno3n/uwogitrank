@@ -1,7 +1,7 @@
 import { handleFaculties } from "@/server/handlers";
 import { respond } from "@/server/respond";
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-static";
 export const runtime = "nodejs";
 
 export function GET() {

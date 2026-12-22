@@ -6,16 +6,20 @@ import { isGitHubLogin } from "@/domain/login";
 import { pairKey } from "@/domain/pair";
 import { StoreError } from "@/db/errors";
 import type {
+  AccountRecord,
   BattleRecord,
+  BoardEntry,
   GithubIdentityInput,
   GithubStatsRecord,
   ProfilePatch,
+  PublicEntry,
   SnapshotRecord,
   Store,
   UserRecord,
   VerifiedEmailRecord,
 } from "@/db/types";
 import { emptyProfileFields } from "@/db/types";
+import { selectBaseline } from "@/domain/periods";
 import { isPubliclyListed } from "@/domain/profile";
 
 interface CodeRow {
@@ -137,6 +141,42 @@ export class MemoryStore implements Store {
       .map((user) => clone(user));
   }
 
+  async listBoardEntries(windowStart: string | null): Promise<BoardEntry[]> {
+    const users = await this.listPublicUsers();
+    return users.map((user) => this.boardEntry(user, windowStart));
+  }
+
+  async getPublicEntry(login: string, viewerId: string | null): Promise<PublicEntry | null> {
+    const user = await this.getUserByLogin(login);
+    if (!isPubliclyListed(user)) return null;
+    return { ...this.boardEntry(user, null), endorsedByViewer: this.endorsements.has(`${viewerId}|${user.id}`) };
+  }
+
+  async getAccount(userId: string): Promise<AccountRecord | null> {
+    const user = await this.getUserById(userId);
+    if (!user) return null;
+    const { stats, endorsements } = this.boardEntry(user, null);
+    const emails = [...this.emails.values()].filter((row) => row.userId === userId);
+    emails.sort((a, b) => (a.verifiedAt < b.verifiedAt ? 1 : -1));
+    const endorsed = [...this.endorsements.values()]
+      .filter((row) => row.endorserId === userId)
+      .map((row) => this.users.get(row.endorseeId)?.login)
+      .filter((login): login is string => Boolean(login))
+      .sort((a, b) => a.localeCompare(b));
+    return { user, stats, endorsements, email: emails[0]?.email ?? null, endorsed };
+  }
+
+  private boardEntry(user: UserRecord, windowStart: string | null): BoardEntry {
+    const stats = this.stats.get(user.id);
+    const baseline = windowStart ? selectBaseline(this.snapshots.filter((row) => row.userId === user.id), windowStart) : null;
+    return {
+      user,
+      stats: stats ? clone(stats) : null,
+      endorsements: [...this.endorsements.values()].filter((row) => row.endorseeId === user.id).length,
+      baseline: baseline ? clone(baseline) : null,
+    };
+  }
+
   async listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]> {
     return this.dueUsers(today).slice(0, Math.max(0, limit)).map((user) => clone(user));
   }
@@ -214,12 +254,6 @@ export class MemoryStore implements Store {
     return row ? clone(row) : null;
   }
 
-  async verifiedEmailForUser(userId: string): Promise<VerifiedEmailRecord | null> {
-    const rows = [...this.emails.values()].filter((row) => row.userId === userId);
-    rows.sort((a, b) => (a.verifiedAt < b.verifiedAt ? 1 : -1));
-    return rows[0] ? clone(rows[0]) : null;
-  }
-
   async countCodesSince(userId: string, sinceIso: string): Promise<number> {
     return this.codes.filter((code) => code.userId === userId && code.createdAt >= sinceIso).length;
   }
@@ -294,26 +328,9 @@ export class MemoryStore implements Store {
     return counts;
   }
 
-  async endorsedEndorseeIds(endorserId: string): Promise<Set<string>> {
-    const ids = new Set<string>();
-    for (const row of this.endorsements.values()) {
-      if (row.endorserId === endorserId) ids.add(row.endorseeId);
-    }
-    return ids;
-  }
-
   async getGithubStats(userId: string): Promise<GithubStatsRecord | null> {
     const stats = this.stats.get(userId);
     return stats ? clone(stats) : null;
-  }
-
-  async githubStatsFor(userIds: readonly string[]): Promise<Map<string, GithubStatsRecord>> {
-    const map = new Map<string, GithubStatsRecord>();
-    for (const id of userIds) {
-      const stats = this.stats.get(id);
-      if (stats) map.set(id, clone(stats));
-    }
-    return map;
   }
 
   async saveGithubSuccess(stats: GithubStatsRecord): Promise<void> {
@@ -349,22 +366,6 @@ export class MemoryStore implements Store {
       .filter((row) => row.userId === userId)
       .sort((a, b) => a.capturedOn.localeCompare(b.capturedOn))
       .map((row) => clone(row));
-  }
-
-  async snapshotCandidates(userIds: readonly string[], windowStart: string): Promise<Map<string, SnapshotRecord[]>> {
-    const map = new Map<string, SnapshotRecord[]>();
-    for (const id of userIds) {
-      const mine = this.snapshots.filter((row) => row.userId === id);
-      const earliest = [...mine].sort((a, b) => a.capturedOn.localeCompare(b.capturedOn))[0];
-      const boundary = [...mine]
-        .filter((row) => row.capturedOn <= windowStart)
-        .sort((a, b) => b.capturedOn.localeCompare(a.capturedOn))[0];
-      const rows: SnapshotRecord[] = [];
-      if (earliest) rows.push(clone(earliest));
-      if (boundary && boundary.capturedOn !== earliest?.capturedOn) rows.push(clone(boundary));
-      map.set(id, rows);
-    }
-    return map;
   }
 
   async recordRefresh(stats: GithubStatsRecord, snapshot: SnapshotRecord): Promise<void> {

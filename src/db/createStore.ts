@@ -14,7 +14,8 @@ export function postgresClientOptions(config: AppConfig): postgres.Options<{}> &
   return {
     ssl: config.databaseSsl === "require" ? ("require" as const) : false,
     prepare: false,
-    max: 1,
+    // One instance serves several requests at once. A single socket would queue them behind each other.
+    max: 3,
     max_pipeline: 1,
     idle_timeout: 5,
     connect_timeout: 8,
