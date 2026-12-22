@@ -5,23 +5,12 @@ import { SIGN_IN_HREF } from "@/ui/guide";
 export function Notice({ error }: { error: unknown }) {
   if (!error) return null;
   const message = error instanceof Error ? error.message : "Something went wrong.";
-  if (error instanceof ApiError && error.code === "unauthenticated") {
-    return (
-      <p className="note" role="status">
-        {message} <a href={SIGN_IN_HREF}>login</a>
-      </p>
-    );
-  }
-  if (error instanceof ApiError && error.code === "unverified") {
-    return (
-      <p className="note" role="status">
-        {message} <a href={withBasePath("/signed-in")}>verify</a>
-      </p>
-    );
-  }
+  const code = error instanceof ApiError ? error.code : null;
   return (
-    <p className="note" role="status">
+    <p className="notice" role="alert">
       {message}
+      {code === "unauthenticated" ? <a href={SIGN_IN_HREF}>Log in</a> : null}
+      {code === "unverified" ? <a href={withBasePath("/join")}>Verify your email</a> : null}
     </p>
   );
 }

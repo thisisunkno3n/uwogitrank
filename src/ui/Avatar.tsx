@@ -1,16 +1,39 @@
-import type { ContributorJson } from "@/ui/types";
+"use client";
 
-export function Avatar({ contributor, size }: { contributor: ContributorJson; size: number }) {
-  if (contributor.avatarUrl) {
+import { useState } from "react";
+
+export interface AvatarPerson {
+  login: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+}
+
+/** A photo, or an initial when there is no photo or it fails to load. */
+export function Avatar({
+  contributor,
+  size,
+  onFail,
+}: {
+  contributor: AvatarPerson;
+  size: number;
+  onFail?: (url: string) => void;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const url = contributor.avatarUrl;
+  if (url && url !== failedUrl) {
     return (
       <img
         className="avatar"
-        src={contributor.avatarUrl}
+        src={url}
         width={size}
         height={size}
+        style={{ width: size, height: size }}
         alt=""
-        loading="lazy"
         referrerPolicy="no-referrer"
+        onError={() => {
+          setFailedUrl(url);
+          onFail?.(url);
+        }}
       />
     );
   }
