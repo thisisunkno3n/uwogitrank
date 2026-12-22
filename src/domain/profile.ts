@@ -27,11 +27,22 @@ export function effectiveAvatarUrl(user: Pick<UserRecord, "customAvatarUrl" | "a
   return user.customAvatarUrl || user.avatarUrl || null;
 }
 
+export type PublicUser = UserRecord & {
+  verifiedAt: string;
+  onboardingCompletedAt: string;
+  facultySlug: string;
+  programSlug: string;
+};
+
+export function isPubliclyListed(user: UserRecord | null | undefined): user is PublicUser {
+  return Boolean(user?.verifiedAt && user.onboardingCompletedAt && user.facultySlug && user.programSlug);
+}
+
 export function onboardingState(user: UserRecord | null): OnboardingState {
   const githubConnected = Boolean(user);
   const emailVerified = Boolean(user?.verifiedAt);
   const profileComplete = Boolean(user?.facultySlug && user?.programSlug);
-  const completed = Boolean(user?.onboardingCompletedAt);
+  const completed = isPubliclyListed(user);
   let nextStep: OnboardingStep = "done";
   if (!githubConnected) nextStep = "github";
   else if (!emailVerified) nextStep = "verify";

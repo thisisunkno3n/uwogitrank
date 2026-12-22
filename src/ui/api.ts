@@ -37,18 +37,26 @@ async function parseBody(response: Response): Promise<unknown> {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 12_000;
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("accept", "application/json");
   if (typeof init?.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
   let response: Response;
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     response = await fetch(withBasePath(path), {
       ...init,
       headers,
       cache: "no-store",
+      signal,
     });
-  } catch {
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === "TimeoutError") {
+      throw new ApiError(0, "timeout", "The server took too long to respond. Try again.");
+    }
     throw new ApiError(0, "network", "The server could not be reached.");
   }
   const body = await parseBody(response);

@@ -120,6 +120,7 @@ export interface Store {
   getUserById(id: string): Promise<UserRecord | null>;
   getUserByLogin(login: string): Promise<UserRecord | null>;
   listVerifiedUsers(): Promise<UserRecord[]>;
+  listPublicUsers(): Promise<UserRecord[]>;
   listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]>;
   countUsersDueForRefresh(today: string): Promise<number>;
   setProfile(userId: string, facultySlug: string, programSlug: string, now: Date): Promise<UserRecord>;

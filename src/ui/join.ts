@@ -75,9 +75,23 @@ export function startOf(viewer: Viewer, draft: JoinDraft | null, requested: stri
   }
   const { me } = viewer;
   if (!me.verified) return { step: 2, finished: false, autoAdvance: false };
-  if (requested === "profile") return { step: 3, finished: false, autoAdvance: false };
   if (me.onboarding?.completed) return { step: 3, finished: true, autoAdvance: false };
-  return { step: draft?.connecting ? 2 : 1, finished: false, autoAdvance: true };
+  if (requested === "profile") return { step: 3, finished: false, autoAdvance: false };
+  return { step: 3, finished: false, autoAdvance: false };
+}
+
+export const JOIN_ERRORS: Record<string, string> = {
+  oauth_cancelled: "GitHub sign in was cancelled. Connect GitHub again when you are ready.",
+  bad_state: "That GitHub sign in expired. Connect GitHub again.",
+  missing_code: "GitHub did not finish sign in. Connect GitHub again.",
+  oauth_failed: "GitHub sign in failed. Connect GitHub again.",
+  oauth_unconfigured: "GitHub sign in is not set up on this server yet.",
+  email_taken: "That @uwo.ca address is already verified on another GitHub account.",
+};
+
+export function joinErrorMessage(code: string | null): string | null {
+  if (!code) return null;
+  return JOIN_ERRORS[code] ?? "Sign in did not finish. Try again.";
 }
 
 export function stepStatuses(input: {
@@ -99,7 +113,9 @@ export function stepStatuses(input: {
 }
 
 export function joinHref(nextStep: string | undefined): string {
-  return nextStep === "profile" ? "/join?step=profile" : "/join";
+  if (nextStep === "profile") return "/join?step=profile";
+  if (nextStep === "verify" || nextStep === "github") return "/join";
+  return "/join";
 }
 
 export function deliveryNote(result: { delivered: boolean; reason: string; devSink?: boolean }, email: string): {

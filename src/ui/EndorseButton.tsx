@@ -20,7 +20,7 @@ export function EndorseButton({
   onEndorse: () => void;
 }) {
   if (!canEndorse || mine) {
-    const hint = mine ? "You cannot endorse yourself." : "Join and verify your @uwo.ca email to endorse.";
+    const hint = mine ? "You cannot endorse yourself." : "Finish joining to endorse.";
     return (
       <span className="endorse" title={hint}>
         <HeartIcon size={15} />

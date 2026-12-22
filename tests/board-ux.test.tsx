@@ -40,6 +40,13 @@ function account(overrides: Partial<MyAccount> = {}): MyAccount {
     elo: 1200,
     score: 120,
     refreshError: null,
+    onboarding: {
+      githubConnected: true,
+      emailVerified: true,
+      profileComplete: true,
+      completed: true,
+      nextStep: "done",
+    },
     ...overrides,
   };
 }
@@ -115,7 +122,7 @@ describe("your standing", () => {
     expect(result).toEqual({ kind: "unverified", login: "alexchen" });
     const html = renderToStaticMarkup(<StandingCallout standing={result} />);
     expect(html).toContain('href="/lab/uwogitrank/join"');
-    expect(html).toContain("Verify your @uwo.ca email");
+    expect(html).toContain("Finish joining to appear on the leaderboard.");
   });
 
   it("shows the rank and size of the current view", () => {
@@ -155,7 +162,7 @@ describe("board table", () => {
   it("shows endorsement counts without buttons when you cannot endorse", () => {
     const html = renderToStaticMarkup(<BoardTable rows={rows} pendingLogin={null} onEndorse={() => undefined} />);
     expect(html).not.toContain("aria-pressed");
-    expect(html).toContain("Join and verify your @uwo.ca email to endorse.");
+    expect(html).toContain("Finish joining to endorse.");
   });
 
   it("explains every column in a tooltip", () => {

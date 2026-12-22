@@ -34,6 +34,7 @@ export function appDeps(
     now: options?.now ?? NOW,
     email: new UnconfiguredEmailSender(),
     sink,
+    github: null,
   };
 }
 
@@ -46,6 +47,7 @@ export async function addStudent(
     elo?: number;
     now?: Date;
     verified?: boolean;
+    onboarded?: boolean;
   },
 ): Promise<UserRecord> {
   const now = options?.now ?? NOW;
@@ -64,8 +66,13 @@ export async function addStudent(
     return (await store.getUserById(user.id)) as UserRecord;
   }
   let current = await store.markVerified(user.id, `${login}@uwo.ca`, "github", now);
-  if (options?.faculty && options.program) {
-    current = await store.setProfile(current.id, options.faculty, options.program, now);
+  const faculty = options?.faculty ?? (options?.onboarded === false ? undefined : "science");
+  const program = options?.program ?? (options?.onboarded === false ? undefined : "computer-science");
+  if (faculty && program) {
+    current = await store.setProfile(current.id, faculty, program, now);
+  }
+  if (options?.onboarded !== false && current.facultySlug && current.programSlug) {
+    current = await store.completeOnboarding(current.id, now);
   }
   if (options?.elo !== undefined) store.setElo(current.id, options.elo);
   return (await store.getUserById(current.id)) as UserRecord;

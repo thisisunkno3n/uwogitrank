@@ -42,7 +42,7 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
   if (standing.kind === "unverified") {
     return (
       <div className="callout" data-kind="unverified">
-        <p>Verify your @uwo.ca email to appear on the leaderboard.</p>
+        <p>Finish joining to appear on the leaderboard.</p>
         <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
           Finish setup
         </a>
@@ -104,7 +104,7 @@ export function ScoreGuide() {
         <h2>When scores update</h2>
         <p>GitHub numbers refresh once a night. Endorsements count as soon as someone gives one.</p>
         <h2>Who is ranked</h2>
-        <p>Only students with a verified @uwo.ca email. Private repositories never count.</p>
+        <p>Only students who finished joining: a verified @uwo.ca email, a program, and the last step. Private repositories never count.</p>
       </div>
     </>
   );
@@ -133,7 +133,7 @@ export function EmptyState({ kind, query }: { kind: EmptyKind; query: string }) 
   return (
     <div className="card empty" role="status">
       <h2>Nobody is on the board yet.</h2>
-      <p>Verified students show up here as soon as they join. GitHub numbers fill in after the nightly refresh.</p>
+      <p>Students show up here after they finish joining. GitHub numbers fill in after that, or on the nightly refresh.</p>
       <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
         Be the first
       </a>

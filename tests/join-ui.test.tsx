@@ -115,9 +115,9 @@ describe("join: where it opens", () => {
     });
   });
 
-  it("shows the finished check, then moves on, when already verified", () => {
-    expect(startOf(signedIn(account()), null, null)).toEqual({ step: 1, finished: false, autoAdvance: true });
-    expect(startOf(signedIn(account()), draft({ connecting: true }), null)).toEqual({ step: 2, finished: false, autoAdvance: true });
+  it("sends a verified student who has not finished to the profile step", () => {
+    expect(startOf(signedIn(account()), null, null)).toEqual({ step: 3, finished: false, autoAdvance: false });
+    expect(startOf(signedIn(account()), draft({ connecting: true }), null)).toEqual({ step: 3, finished: false, autoAdvance: false });
     expect(startOf(signedIn(account()), null, "profile")).toEqual({ step: 3, finished: false, autoAdvance: false });
   });
 

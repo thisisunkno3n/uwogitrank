@@ -75,17 +75,19 @@ Only verified Western students. Sign-in is GitHub OAuth.
 
 `@ivey.ca` and other domains are not accepted. Ivey students use their `@uwo.ca` address. Unverified GitHub copies of a `@uwo.ca` address are not enough.
 
-Unverified accounts cannot appear on the leaderboard, endorse, or vote.
+A student appears on the leaderboard only after they finish onboarding: a verified `@uwo.ca` email, a primary faculty and program, and `POST /api/me/onboarding/complete`. GitHub sign-in, email verification, and saving profile fields do not publish the profile. Incomplete accounts cannot endorse or vote.
+
+GitHub OAuth cancel, an expired sign-in, or a failed callback redirects to `/join?error=...` with a short message. It does not dump a JSON error page.
 
 ## Screens
 
 | Path | What you see |
 | --- | --- |
 | `/` | Landing page. The mustang, the name, a one line pitch, and two buttons: Join the Leaderboard and View Leaderboard. Old links with filters (`/?period=7d`) redirect to `/leaderboard`. |
-| `/leaderboard` | Period and faculty filters and a search by name or handle. The top three stand on a podium (drawn 2, 1, 3). The list starts at rank 4. A search drops the podium so every match is in the list with its real rank. A verified student also sees their own rank in the current view. |
-| `/join` | Onboarding in three steps: Western Email, Connect GitHub, Your Profile. GitHub OAuth returns here. If GitHub already lists the student's verified `@uwo.ca` address, the code is skipped. Otherwise a 6 digit code goes to the email from step 1. Only the program is required in step 3. |
-| `/signed-in` | The profile editor: photo, name, alias, program, and links. If onboarding is not finished, a banner links to the next step on `/join`. A plain log in lands here. |
-| `/u/{login}` | Public profile with rank, programs, GitHub stats, links, and the score breakdown. This is the share path. |
+| `/leaderboard` | Period and faculty filters and a search by name or handle. The top three stand on a podium (drawn 2, 1, 3). The list starts at rank 4. A search drops the podium so every match is in the list with its real rank. A student who finished onboarding also sees their own rank in the current view. If the API fails, the page shows the error and a Try again button instead of staying on the loading skeleton. |
+| `/join` | Onboarding in three steps: Western Email, Connect GitHub, Your Profile. GitHub OAuth returns here. If GitHub already lists the student's verified `@uwo.ca` address, the code is skipped. Otherwise a 6 digit code goes to the email from step 1. Only the program is required in step 3. Finish & Join Leaderboard is the only action that publishes the profile. A student who drops off mid-onboarding comes back to the remaining step. |
+| `/signed-in` | The profile editor: photo, name, alias, program, and links. If onboarding is not finished, the student is sent back to `/join` at the remaining step. A plain log in of a finished student lands here. |
+| `/u/{login}` | Public profile with rank, programs, GitHub stats, links, and the score breakdown. This is the share path. Incomplete profiles return not found. |
 | `/how-scores-work` | The formula, the periods, and who is ranked. |
 
 Empty and loading states say what is happening. The UI never fills in sample students.
@@ -107,10 +109,10 @@ Empty and loading states say what is happening. The UI never fills in sample stu
 | POST | `/api/auth/verify/confirm` | Body `{"email":"you@uwo.ca","code":"123456"}`. |
 | GET | `/api/me` | The signed-in student, including onboarding state. |
 | PATCH | `/api/me` | Profile fields. `{ faculty, program }` still works. |
-| POST | `/api/me/onboarding/complete` | Marks onboarding complete after verification and a primary program. |
+| POST | `/api/me/onboarding/complete` | Marks onboarding complete after verification and a primary program. This is the only step that puts the student on the leaderboard. If GitHub totals are missing, it tries a short public-data refresh. |
 | POST | `/api/me/avatar` | PNG/JPEG/WebP up to 1 MB. Needs `SUPABASE_SERVICE_ROLE_KEY`. |
 | DELETE | `/api/me/avatar` | Clears `custom_avatar_url`. |
-| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. Filters match primary or secondary. |
+| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. Filters match primary or secondary. Reads stored scores only. It does not call GitHub. Database failures return 503. |
 | GET | `/api/profiles/{login}` | Public profile JSON. |
 | GET | `/api/users/{login}` | Same public profile JSON. |
 | POST | `/api/profiles/{login}/endorse` | Toggle an endorsement. |
@@ -121,7 +123,7 @@ Empty and loading states say what is happening. The UI never fills in sample stu
 
 `period` is `7d`, `30d`, `1y`, or `all` (the default). `faculty` and `program` accept a slug or a display name.
 
-Battle rules: the voter must be a verified student, must not be one of the two profiles, and can vote once. The same voter cannot score the same pair again on the same UTC day. A new student needs two other verified profiles before a battle can open.
+Battle rules: the voter must have finished onboarding, must not be one of the two profiles, and can vote once. The same voter cannot score the same pair again on the same UTC day. A new student needs two other finished profiles before a battle can open.
 
 ## Faculties
 
@@ -133,7 +135,7 @@ Computer Science is under Science. Software Engineering is under Engineering bec
 
 SQL for Supabase Postgres (free tier) lives in [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql). Then run [`supabase/migrations/20261222180000_profile_onboarding.sql`](supabase/migrations/20261222180000_profile_onboarding.sql). The second file is safe to re-run. The app does not apply migrations, and nothing in this repo connects to a remote database.
 
-Row level security is enabled and there are no policies. The anon key cannot read or write these tables. Do not turn row level security off, and do not add a policy for `anon`. The app uses `DATABASE_URL` (the database owner connection), which bypasses row level security. Use the transaction pooler (port 6543). The client disables prepared statements so that pooler works.
+Row level security is enabled and there are no policies. The anon key cannot read or write these tables. Do not turn row level security off, and do not add a policy for `anon`. The app uses `DATABASE_URL` (the database owner connection), which bypasses row level security. Use the transaction pooler (port 6543). The client disables prepared statements and pipelining, uses one connection, and times out stalled queries so a serverless request cannot hang on a dead pooler socket.
 
 The anon key is not used. `SUPABASE_SERVICE_ROLE_KEY` is optional and server-only: set it with `SUPABASE_URL` to upload profile photos to the public `avatars` bucket. If it is unset, `POST /api/me/avatar` returns 501 and the student can keep a GitHub photo or paste an https URL. Do not put the service role key in git, and do not put it in a `NEXT_PUBLIC_` variable.
 
@@ -149,7 +151,7 @@ The route reads public GitHub data only. Private repositories are dropped even i
 
 The function may run for up to 300 seconds, which is the Hobby maximum. It pauses about 2.1 seconds before each search call so it stays near the search rate limit of 30 requests a minute. If students remain, it calls itself on `APP_URL` (HTTPS, or HTTP only for localhost) up to 30 times. A lock stops a second run from overlapping. Students whose fetch already succeeded or failed today are skipped until the next UTC day. A failed fetch does not wipe the last good totals and does not write a snapshot.
 
-Only verified students are refreshed.
+Only students who finished onboarding are refreshed.
 
 ## Email
 
