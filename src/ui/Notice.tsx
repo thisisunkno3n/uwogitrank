@@ -1,4 +1,4 @@
-import { withBasePath } from "@/basePath";
+import Link from "next/link";
 import { ApiError } from "@/ui/api";
 import { SIGN_IN_HREF } from "@/ui/guide";
 
@@ -10,7 +10,7 @@ export function Notice({ error }: { error: unknown }) {
     <p className="notice" role="alert">
       {message}
       {code === "unauthenticated" ? <a href={SIGN_IN_HREF}>Log in</a> : null}
-      {code === "unverified" || code === "onboarding_incomplete" ? <a href={withBasePath("/join")}>Finish joining</a> : null}
+      {code === "unverified" || code === "onboarding_incomplete" ? <Link href="/join">Finish joining</Link> : null}
     </p>
   );
 }

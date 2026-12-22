@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { withBasePath } from "@/basePath";
 import { Footer } from "@/ui/Frame";
 import { accountName } from "@/ui/format";
 import { SIGN_IN_HREF } from "@/ui/guide";
 import { ArrowIcon, GitHubIcon, TrophyIcon } from "@/ui/icons";
+import { useWarmBoard } from "@/ui/publicData";
 import { useViewer } from "@/ui/viewer";
 
 const COLUMNS = 53;
@@ -34,6 +36,7 @@ function ContributionField() {
 
 export function Landing() {
   const viewer = useViewer();
+  useWarmBoard();
   return (
     <div className="landing">
       <main className="hero">
@@ -46,22 +49,22 @@ export function Landing() {
           The GitHub leaderboard for Western students. Ranked by stars, merged PRs, and commits.
         </p>
         <div className="hero-ctas rise" style={{ animationDelay: "220ms" }}>
-          <a className="btn btn-primary btn-lg" href={withBasePath("/join")}>
+          <Link className="btn btn-primary btn-lg" href="/join">
             <GitHubIcon size={19} />
             Join the Leaderboard
             <ArrowIcon className="btn-arrow" />
-          </a>
-          <a className="btn btn-dark btn-lg" href={withBasePath("/leaderboard")}>
+          </Link>
+          <Link className="btn btn-dark btn-lg" href="/leaderboard">
             <TrophyIcon size={19} />
             View Leaderboard
             <ArrowIcon className="btn-arrow" />
-          </a>
+          </Link>
         </div>
         <p className="hero-account rise" style={{ animationDelay: "290ms" }}>
           {viewer.state === "signedIn" ? (
             <>
               Signed in as{" "}
-              <a href={withBasePath(viewer.me.onboarding?.completed ? "/signed-in" : "/join")}>{accountName(viewer.me)}</a>
+              <Link href={viewer.me.onboarding?.completed ? "/signed-in" : "/join"}>{accountName(viewer.me)}</Link>
             </>
           ) : (
             <>

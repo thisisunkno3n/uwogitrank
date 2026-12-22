@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { listFaculties } from "@/domain/faculties";
 import { BoardHead, BoardLoading, BoardScreen } from "@/ui/BoardScreen";
 import { Frame } from "@/ui/Frame";
 
@@ -15,7 +16,7 @@ export default function Page() {
         </Frame>
       }
     >
-      <BoardScreen />
+      <BoardScreen faculties={listFaculties()} />
     </Suspense>
   );
 }

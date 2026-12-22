@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { withBasePath } from "@/basePath";
 import type { EmptyKind, Standing } from "@/ui/board";
@@ -43,9 +44,9 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
     return (
       <div className="callout" data-kind="unverified">
         <p>Finish joining to appear on the leaderboard.</p>
-        <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
+        <Link className="btn btn-primary btn-sm" href="/join">
           Finish setup
-        </a>
+        </Link>
       </div>
     );
   }
@@ -53,9 +54,9 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
     return (
       <div className="callout" data-kind="outside">
         <p>{standing.filtered ? "You are not in this view." : "You do not appear on this board yet."}</p>
-        <a className="btn btn-ghost btn-sm" href={withBasePath(standing.filtered ? "/leaderboard" : "/signed-in")}>
+        <Link className="btn btn-ghost btn-sm" href={standing.filtered ? "/leaderboard" : "/signed-in"}>
           {standing.filtered ? "Show everyone" : "Check your account"}
-        </a>
+        </Link>
       </div>
     );
   }
@@ -67,10 +68,10 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
           Your rank of {plural(standing.total, "student")}, with {formatNum(standing.score)} points
         </span>
       </p>
-      <a className="btn btn-ghost btn-sm" href={withBasePath(`/u/${standing.login}`)}>
+      <Link className="btn btn-ghost btn-sm" href={`/u/${standing.login}`}>
         See your breakdown
         <ArrowIcon size={16} className="btn-arrow" />
-      </a>
+      </Link>
     </div>
   );
 }
@@ -124,9 +125,9 @@ export function EmptyState({ kind, query }: { kind: EmptyKind; query: string }) 
     return (
       <div className="card empty" role="status">
         <h2>No students match these filters.</h2>
-        <a className="btn btn-ghost btn-sm" href={withBasePath("/leaderboard")}>
+        <Link className="btn btn-ghost btn-sm" href="/leaderboard">
           Show everyone
-        </a>
+        </Link>
       </div>
     );
   }
@@ -134,9 +135,9 @@ export function EmptyState({ kind, query }: { kind: EmptyKind; query: string }) 
     <div className="card empty" role="status">
       <h2>Nobody is on the board yet.</h2>
       <p>Students show up here after they finish joining. GitHub numbers fill in after that, or on the nightly refresh.</p>
-      <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
+      <Link className="btn btn-primary btn-sm" href="/join">
         Be the first
-      </a>
+      </Link>
     </div>
   );
 }

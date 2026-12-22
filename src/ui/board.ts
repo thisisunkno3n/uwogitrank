@@ -1,4 +1,4 @@
-import type { LeaderboardRow, MyAccount } from "@/ui/types";
+import type { LeaderboardResponse, LeaderboardRow, MyAccount, NamedSlug } from "@/ui/types";
 
 export type Viewer =
   | { state: "loading" }
@@ -36,6 +36,27 @@ export function sameLogin(a: string | null | undefined, b: string | null | undef
 export function findRow(rows: readonly LeaderboardRow[], login: string | null | undefined): LeaderboardRow | null {
   if (!login) return null;
   return rows.find((row) => sameLogin(row.contributor.login, login)) ?? null;
+}
+
+/** Mark the rows the signed-in student endorsed. The API sends everyone the same rows. */
+export function withMyEndorsements<T extends LeaderboardRow>(rows: readonly T[], me: MyAccount | null): T[] {
+  const mine = new Set((me?.endorsed ?? []).map((login) => login.toLowerCase()));
+  return rows.map((row) => {
+    const endorsedByMe = mine.has(row.contributor.login.toLowerCase());
+    return endorsedByMe === row.endorse.endorsedByMe ? row : { ...row, endorse: { ...row.endorse, endorsedByMe } };
+  });
+}
+
+/**
+ * Filter a full board the way the API does, to show while the API answers. Null when nothing
+ * matches: a typed URL can use a name only the server knows, so an empty guess could be wrong.
+ */
+export function narrowBoard(board: LeaderboardResponse, faculty: string, program: string): LeaderboardResponse | null {
+  const has = (wanted: string, ...items: (NamedSlug | null | undefined)[]) => !wanted || items.some((item) => item?.slug === wanted);
+  const rows = board.rows
+    .filter((row) => has(faculty, row.faculty, row.secondaryFaculty) && has(program, row.program, row.secondaryProgram))
+    .map((row, index) => ({ ...row, rank: index + 1 }));
+  return rows.length > 0 ? { ...board, faculty: faculty || null, program: program || null, rows } : null;
 }
 
 export function hasFilters(view: { period: string; faculty: string; program: string }): boolean {
