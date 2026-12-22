@@ -21,6 +21,7 @@ import {
   normalizeLinkedinUrl,
   normalizeWebsiteUrl,
   normalizeXUrl,
+  isPubliclyListed,
   onboardingState,
   parseDisplayPreference,
 } from "@/domain/profile";
@@ -72,6 +73,14 @@ async function verifiedUser(store: Store, userId: string): Promise<UserRecord> {
   const user = await store.getUserById(userId);
   if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
   if (!user.verifiedAt) throw new HttpError(403, "Verify a @uwo.ca email first.", "unverified");
+  return user;
+}
+
+async function rankedUser(store: Store, userId: string): Promise<UserRecord> {
+  const user = await verifiedUser(store, userId);
+  if (!isPubliclyListed(user)) {
+    throw new HttpError(403, "Finish onboarding before joining the leaderboard.", "onboarding_incomplete");
+  }
   return user;
 }
 
@@ -505,7 +514,7 @@ export async function buildLeaderboard(input: {
     throw new HttpError(400, "Unknown program.", "bad_program");
   }
 
-  const users = (await input.store.listVerifiedUsers()).filter((user) =>
+  const users = (await input.store.listPublicUsers()).filter((user) =>
     userMatches(user, faculty, program, input.programRaw),
   );
   const ids = users.map((user) => user.id);
@@ -626,7 +635,7 @@ export async function getPublicProfile(input: {
   now: Date;
 }) {
   const user = await input.store.getUserByLogin(input.login);
-  if (!user?.verifiedAt) throw new HttpError(404, "Verified student not found.", "not_found");
+  if (!isPubliclyListed(user)) throw new HttpError(404, "Student not found.", "not_found");
   const row = await scoreUser({
     store: input.store,
     user,
@@ -651,9 +660,9 @@ export async function getPublicProfile(input: {
 }
 
 export async function toggleEndorsementForLogin(store: Store, endorserId: string, login: string, now: Date, publicAppUrl: string) {
-  const endorser = await verifiedUser(store, endorserId);
+  const endorser = await rankedUser(store, endorserId);
   const endorsee = await store.getUserByLogin(login);
-  if (!endorsee?.verifiedAt) throw new HttpError(404, "Verified student not found.", "not_found");
+  if (!isPubliclyListed(endorsee)) throw new HttpError(404, "Student not found.", "not_found");
   if (endorser.id === endorsee.id) throw new HttpError(400, "You cannot endorse yourself.", "self_endorse");
   try {
     const result = await store.toggleEndorsement(endorser.id, endorsee.id, now);
@@ -672,10 +681,10 @@ export async function toggleEndorsementForLogin(store: Store, endorserId: string
 }
 
 export async function openBattle(store: Store, voterId: string, rng: () => number, now: Date, publicAppUrl: string) {
-  const voter = await verifiedUser(store, voterId);
-  const pool = (await store.listVerifiedUsers()).filter((user) => user.id !== voter.id);
+  const voter = await rankedUser(store, voterId);
+  const pool = (await store.listPublicUsers()).filter((user) => user.id !== voter.id);
   if (pool.length < 2) {
-    throw new HttpError(409, "Need at least two other verified students.", "not_enough_profiles");
+    throw new HttpError(409, "Need at least two other students on the leaderboard.", "not_enough_profiles");
   }
   const day = utcDate(now);
   for (let attempt = 0; attempt < 25; attempt += 1) {
@@ -706,12 +715,12 @@ export async function castVote(input: {
   now: Date;
   publicAppUrl: string;
 }) {
-  const voter = await verifiedUser(input.store, input.voterId);
+  const voter = await rankedUser(input.store, input.voterId);
   const battle = await input.store.getBattle(input.battleId);
   if (!battle) throw new HttpError(404, "Battle not found.", "not_found");
   const left = await input.store.getUserById(battle.leftUserId);
   const right = await input.store.getUserById(battle.rightUserId);
-  if (!left || !right) throw new HttpError(404, "Battle not found.", "not_found");
+  if (!isPubliclyListed(left) || !isPubliclyListed(right)) throw new HttpError(404, "Battle not found.", "not_found");
   let winnerId = input.winnerId ?? "";
   if (!winnerId && input.winnerLogin) {
     const match = [left, right].find((user) => user.login.toLowerCase() === input.winnerLogin?.toLowerCase());
@@ -750,7 +759,7 @@ export async function castVote(input: {
 export async function myAccount(store: Store, user: UserRecord, publicAppUrl: string, now: Date) {
   const email = await store.verifiedEmailForUser(user.id);
   const stats = await store.getGithubStats(user.id);
-  const score = user.verifiedAt
+  const score = isPubliclyListed(user)
     ? (
         await getPublicProfile({ store, login: user.login, viewerId: user.id, publicAppUrl, now })
       ).score

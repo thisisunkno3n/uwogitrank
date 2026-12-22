@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { withBasePath } from "@/basePath";
 import { formatNum } from "@/ui/format";
@@ -19,7 +19,7 @@ export function SetupBanner({ me }: { me: MyAccount }) {
     <div className="callout" data-kind="setup">
       <p>
         <strong>Finish setup.</strong>{" "}
-        {me.verified ? "Pick your program to complete your profile." : "Verify your @uwo.ca email to appear on the leaderboard."}
+        {me.verified ? "Finish your profile to join the leaderboard." : "Finish joining to appear on the leaderboard."}
       </p>
       <a className="btn btn-primary btn-sm" href={withBasePath(joinHref(me.onboarding.nextStep))}>
         Finish setup
@@ -77,7 +77,7 @@ function Editor({ me }: { me: MyAccount }) {
           </div>
         </dl>
         {me.refreshError ? <p className="field-error">Last GitHub refresh failed: {me.refreshError}</p> : null}
-        {me.verified ? (
+        {me.onboarding?.completed ? (
           <a className="btn btn-ghost btn-block" href={withBasePath(`/u/${me.login}`)}>
             View public profile
           </a>
@@ -90,6 +90,12 @@ function Editor({ me }: { me: MyAccount }) {
 export function AccountScreen() {
   const emailTaken = useSearchParams().get("error") === "email_taken";
   const viewer = useViewer();
+  useEffect(() => {
+    if (viewer.state !== "signedIn") return;
+    if (viewer.me.onboarding && !viewer.me.onboarding.completed) {
+      window.location.replace(withBasePath(joinHref(viewer.me.onboarding.nextStep)));
+    }
+  }, [viewer]);
   return (
     <Frame current="account">
       <div className="page-head">
@@ -125,7 +131,13 @@ export function AccountScreen() {
           </div>
         </div>
       ) : null}
-      {viewer.state === "signedIn" ? (
+      {viewer.state === "signedIn" && viewer.me.onboarding && !viewer.me.onboarding.completed ? (
+        <div className="card account-form" role="status" aria-busy="true">
+          <span className="sr">Sending you back to finish joining</span>
+          <i className="skeleton" style={{ width: "40%", height: 76 }} />
+        </div>
+      ) : null}
+      {viewer.state === "signedIn" && (!viewer.me.onboarding || viewer.me.onboarding.completed) ? (
         <>
           <SetupBanner me={viewer.me} />
           <Editor me={viewer.me} />

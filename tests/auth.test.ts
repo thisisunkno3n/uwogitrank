@@ -65,7 +65,7 @@ describe("GitHub sign in and one time codes", () => {
       },
     );
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/lab/uwogitrank/signed-in");
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/join");
     const session = readCookie(new Request("http://localhost/x", { headers: { cookie: response.headers.get("set-cookie") ?? "" } }), SESSION_COOKIE);
     expect(readSession(session ?? "", config.sessionSecret, NOW.getTime())?.uid).toBeTruthy();
     expect((await store.getUserByLogin("octocat"))?.verifiedAt).toBeTruthy();
@@ -99,6 +99,7 @@ describe("GitHub sign in and one time codes", () => {
       },
     );
     expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/join");
     const user = await store.getUserByLogin("newstudent");
     expect(user?.verifiedAt).toBeNull();
     const requested = await handleVerifyRequest(
@@ -124,13 +125,25 @@ describe("GitHub sign in and one time codes", () => {
     expect((await store.getUserByLogin("newstudent"))?.verifiedAt).toBeTruthy();
   });
 
-  it("rejects a mismatched OAuth state", async () => {
+  it("rejects a mismatched OAuth state by sending the student back to join", async () => {
     const config = testConfig({ GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
     const response = await handleGitHubCallback(
       new Request("http://localhost:3000/api/auth/github/callback?code=abc&state=nope"),
       appDeps(new MemoryStore(), { config, now: NOW }),
     );
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/join?error=bad_state");
+    expect(response.headers.get("content-type")).toBeNull();
+  });
+
+  it("sends a cancelled GitHub sign in back to join with a readable error", async () => {
+    const config = testConfig({ GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
+    const response = await handleGitHubCallback(
+      new Request("http://localhost:3000/api/auth/github/callback?error=access_denied"),
+      appDeps(new MemoryStore(), { config, now: NOW }),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/join?error=oauth_cancelled");
   });
 
   it("keeps the dev code sink off in production", () => {

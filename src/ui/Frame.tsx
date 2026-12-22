@@ -105,10 +105,13 @@ function HeaderMenu({ me, current }: { me: MyAccount | null; current: Section })
           {me ? (
             <>
               <li>
-                <a href={withBasePath(me.verified ? `/u/${me.login}` : "/signed-in")}>My Profile</a>
+                <a href={withBasePath(me.onboarding?.completed ? `/u/${me.login}` : joinHref(me.onboarding?.nextStep))}>My Profile</a>
               </li>
               <li>
-                <a href={withBasePath("/signed-in")} aria-current={current === "account" ? "page" : undefined}>
+                <a
+                  href={withBasePath(me.onboarding?.completed ? "/signed-in" : joinHref(me.onboarding?.nextStep))}
+                  aria-current={current === "account" ? "page" : undefined}
+                >
                   Edit Profile
                 </a>
               </li>

@@ -21,6 +21,51 @@ function safeMessage(error: unknown): string {
   return redactSecrets(message).replace(/\s+/g, " ").slice(0, 240);
 }
 
+export async function refreshOneUser(input: {
+  store: Store;
+  github: GitHubPublicClient;
+  user: { id: string; login: string; elo: number };
+  now: Date;
+}): Promise<void> {
+  const today = utcDate(input.now);
+  const stats = await input.github.fetchPublicStats(input.user.login);
+  const fresh = await input.store.getUserById(input.user.id);
+  const endorsements = (await input.store.endorsementCounts([input.user.id])).get(input.user.id) ?? 0;
+  const elo = fresh?.elo ?? input.user.elo;
+  const parts = {
+    stars: stats.stars,
+    mergedPrs: stats.mergedPrs,
+    commits: stats.commits,
+    endorsements,
+    elo,
+  };
+  const fetchedAt = input.now.toISOString();
+  await input.store.recordRefresh(
+    {
+      userId: input.user.id,
+      stars: stats.stars,
+      mergedPrs: stats.mergedPrs,
+      commits: stats.commits,
+      starsCapped: stats.starsCapped,
+      mergedPrsCapped: stats.mergedPrsCapped,
+      commitsCapped: stats.commitsCapped,
+      hasSuccessfulFetch: true,
+      fetchedAt,
+      fetchError: null,
+    },
+    {
+      userId: input.user.id,
+      capturedOn: today,
+      stars: stats.stars,
+      mergedPrs: stats.mergedPrs,
+      commits: stats.commits,
+      endorsements,
+      elo,
+      rankScore: rankScore(parts),
+    },
+  );
+}
+
 export async function refreshDueUsers(input: {
   store: Store;
   github: GitHubPublicClient;
@@ -37,42 +82,7 @@ export async function refreshDueUsers(input: {
   for (const user of due) {
     if (Date.now() - started >= input.timeBudgetMs) break;
     try {
-      const stats = await input.github.fetchPublicStats(user.login);
-      const fresh = await input.store.getUserById(user.id);
-      const endorsements = (await input.store.endorsementCounts([user.id])).get(user.id) ?? 0;
-      const elo = fresh?.elo ?? user.elo;
-      const parts = {
-        stars: stats.stars,
-        mergedPrs: stats.mergedPrs,
-        commits: stats.commits,
-        endorsements,
-        elo,
-      };
-      const fetchedAt = input.now.toISOString();
-      await input.store.recordRefresh(
-        {
-          userId: user.id,
-          stars: stats.stars,
-          mergedPrs: stats.mergedPrs,
-          commits: stats.commits,
-          starsCapped: stats.starsCapped,
-          mergedPrsCapped: stats.mergedPrsCapped,
-          commitsCapped: stats.commitsCapped,
-          hasSuccessfulFetch: true,
-          fetchedAt,
-          fetchError: null,
-        },
-        {
-          userId: user.id,
-          capturedOn: today,
-          stars: stats.stars,
-          mergedPrs: stats.mergedPrs,
-          commits: stats.commits,
-          endorsements,
-          elo,
-          rankScore: rankScore(parts),
-        },
-      );
+      await refreshOneUser({ store: input.store, github: input.github, user, now: input.now });
       updated.push(user.login);
     } catch (error) {
       const message = safeMessage(error);

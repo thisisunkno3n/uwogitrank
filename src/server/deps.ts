@@ -4,6 +4,7 @@ import { createStore } from "@/db/createStore";
 import type { Store } from "@/db/types";
 import { createEmailSender, type VerificationEmailSender } from "@/email/sender";
 import { createVerificationCodeSink, type VerificationCodeSink } from "@/email/sink";
+import { createGitHubClient, type GitHubPublicClient } from "@/github/client";
 
 export interface AppDeps {
   config: AppConfig;
@@ -11,6 +12,7 @@ export interface AppDeps {
   now: Date;
   email: VerificationEmailSender;
   sink: VerificationCodeSink;
+  github: GitHubPublicClient | null;
 }
 
 export function loadDeps(now = new Date()): AppDeps {
@@ -21,5 +23,6 @@ export function loadDeps(now = new Date()): AppDeps {
     now,
     email: createEmailSender(config),
     sink: createVerificationCodeSink(config),
+    github: config.githubToken ? createGitHubClient({ token: config.githubToken }) : null,
   };
 }

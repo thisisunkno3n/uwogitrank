@@ -4,6 +4,7 @@ import { respond } from "@/server/respond";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 10;
 
 export async function GET(request: Request) {
   try {

@@ -141,7 +141,7 @@ describe("email-first onboarding", () => {
     expect((await sink.read("newstudent@uwo.ca"))?.code).toMatch(/^\d{6}$/);
   });
 
-  it("keeps a plain GitHub login redirecting to /signed-in under the base path", async () => {
+  it("sends an unfinished GitHub login back to /join under the base path", async () => {
     const config = testConfig({ GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
     const start = handleGitHubStart(config, NOW);
     expect(start.headers.get("location")).toContain("github.com/login/oauth/authorize");
@@ -167,6 +167,34 @@ describe("email-first onboarding", () => {
         },
       },
     );
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/join");
+  });
+
+  it("sends a finished student back to /signed-in after a plain GitHub login", async () => {
+    const config = testConfig({ GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
+    const state = issueState(config.sessionSecret, NOW.getTime());
+    const store = new MemoryStore();
+    const student = await addStudent(store, "plain");
+    const response = await handleGitHubCallback(
+      new Request(`http://localhost:3000/api/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, {
+        headers: { cookie: `${STATE_COOKIE}=${encodeURIComponent(state)}` },
+      }),
+      {
+        ...appDeps(store, { config, now: NOW }),
+        oauth: {
+          authorizationUrl: () => "https://github.com",
+          exchangeCode: async () => "token",
+          fetchIdentity: async () => ({
+            githubId: student.githubId,
+            login: "plain",
+            displayName: "Plain",
+            avatarUrl: null,
+            htmlUrl: "https://github.com/plain",
+            emails: [{ email: "plain@uwo.ca", verified: true, primary: true }],
+          }),
+        },
+      },
+    );
     expect(response.headers.get("location")).toBe("/lab/uwogitrank/signed-in");
   });
 
@@ -181,7 +209,11 @@ describe("email-first onboarding", () => {
         deps,
       ),
     ).rejects.toMatchObject({ status: 403 });
-    const ready = await addStudent(store, "ready", { faculty: "science", program: "computer-science" });
+    const ready = await addStudent(store, "ready", {
+      faculty: "science",
+      program: "computer-science",
+      onboarded: false,
+    });
     const done = await handleOnboardingComplete(
       authedRequest("http://localhost:3000/api/me/onboarding/complete", ready.id, config, { method: "POST" }),
       deps,

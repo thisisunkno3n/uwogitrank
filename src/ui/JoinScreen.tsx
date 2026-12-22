@@ -16,6 +16,7 @@ import {
   deliveryNote,
   emailProblem,
   JOIN_STEPS,
+  joinErrorMessage,
   readDraft,
   RESEND_SECONDS,
   saveDraft,
@@ -277,7 +278,7 @@ function ProfileStep({
       <ProfileFields me={me} form={form} programRequired />
       <Notice error={form.failure} />
       <button type="submit" className="btn btn-primary btn-block form-end" disabled={form.saving}>
-        {form.saving ? "Saving" : "Finish"}
+        {form.saving ? "Saving" : "Finish & Join Leaderboard"}
       </button>
     </form>
   );
@@ -311,7 +312,7 @@ function Finished({ me }: { me: MyAccount }) {
           <>Welcome, {accountName(me)}.</>
         )}
       </p>
-      <p className="field-hint">GitHub stats refresh overnight, so your score can move tomorrow.</p>
+      <p className="field-hint">You are on the leaderboard. GitHub numbers fill in now or on the nightly refresh.</p>
       <div className="finished-acts">
         <a className="btn btn-primary btn-block" href={withBasePath("/leaderboard")}>
           <TrophyIcon />
@@ -329,7 +330,9 @@ function Flow({ viewer }: { viewer: Exclude<Viewer, { state: "loading" }> }) {
   const params = useSearchParams();
   const me = viewer.state === "signedIn" ? viewer.me : null;
   const verified = Boolean(me?.verified);
-  const emailTaken = params.get("error") === "email_taken" && !verified;
+  const errorCode = params.get("error");
+  const emailTaken = errorCode === "email_taken" && !verified;
+  const flowError = joinErrorMessage(errorCode);
 
   // Read once: the draft decides where the flow opens, then this component owns it.
   const [opening] = useState(() => {
@@ -521,6 +524,11 @@ function Flow({ viewer }: { viewer: Exclude<Viewer, { state: "loading" }> }) {
         </h1>
         {lede ? <p className="join-lede">{lede}</p> : null}
         {viewer.state === "unknown" && viewer.error && step === 1 ? <Notice error={viewer.error} /> : null}
+        {flowError && errorCode !== "email_taken" ? (
+          <p className="notice" role="alert">
+            {flowError}
+          </p>
+        ) : null}
         {body}
       </div>
       <p className="sr" aria-live="polite">

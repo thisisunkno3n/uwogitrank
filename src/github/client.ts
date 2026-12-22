@@ -76,6 +76,7 @@ export function createGitHubClient(options: {
         ...(init?.body ? { "content-type": "application/json" } : {}),
       },
       body: init?.body,
+      signal: AbortSignal.timeout(12_000),
     });
     if (response.status === 403 || response.status === 429) {
       await response.body?.cancel();

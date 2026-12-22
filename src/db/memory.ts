@@ -16,6 +16,7 @@ import type {
   VerifiedEmailRecord,
 } from "@/db/types";
 import { emptyProfileFields } from "@/db/types";
+import { isPubliclyListed } from "@/domain/profile";
 
 interface CodeRow {
   id: string;
@@ -129,6 +130,13 @@ export class MemoryStore implements Store {
       .map((user) => clone(user));
   }
 
+  async listPublicUsers(): Promise<UserRecord[]> {
+    return [...this.users.values()]
+      .filter((user) => isPubliclyListed(user))
+      .sort((a, b) => a.login.localeCompare(b.login))
+      .map((user) => clone(user));
+  }
+
   async listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]> {
     return this.dueUsers(today).slice(0, Math.max(0, limit)).map((user) => clone(user));
   }
@@ -141,7 +149,7 @@ export class MemoryStore implements Store {
     const start = startOfUtcDay(today);
     return [...this.users.values()]
       .filter((user) => {
-        if (!user.verifiedAt) return false;
+        if (!isPubliclyListed(user)) return false;
         const fetchedAt = this.stats.get(user.id)?.fetchedAt;
         return !fetchedAt || fetchedAt < start;
       })
@@ -178,6 +186,7 @@ export class MemoryStore implements Store {
   async completeOnboarding(userId: string, now: Date): Promise<UserRecord> {
     const user = this.users.get(userId);
     if (!user) throw new StoreError("not_found");
+    if (!user.verifiedAt || !user.facultySlug || !user.programSlug) throw new StoreError("not_found");
     const stamp = now.toISOString();
     if (!user.onboardingCompletedAt) user.onboardingCompletedAt = stamp;
     user.updatedAt = stamp;

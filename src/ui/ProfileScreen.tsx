@@ -215,14 +215,14 @@ export function ProfileScreen({ login }: { login: string }) {
             profile={profile}
             rank={rank}
             mine={mine}
-            canEndorse={Boolean(me?.verified)}
+            canEndorse={Boolean(me?.onboarding?.completed)}
             pending={pending}
             onEndorse={() => void onEndorse()}
           />
         ) : missing ? (
           <div className="card empty">
             <h1>@{login} is not on the board</h1>
-            <p>Only students with a verified @uwo.ca email have a profile here.</p>
+            <p>Only students who finished joining have a profile here.</p>
           </div>
         ) : error ? null : (
           <div className="card profile" role="status" aria-busy="true">

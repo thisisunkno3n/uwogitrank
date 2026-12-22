@@ -66,6 +66,7 @@ export function BoardScreen() {
   const [error, setError] = useState<unknown>(null);
   const [pendingLogin, setPendingLogin] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let cancel = false;
@@ -85,7 +86,7 @@ export function BoardScreen() {
     return () => {
       cancel = true;
     };
-  }, [periodRaw, faculty, program]);
+  }, [periodRaw, faculty, program, reload]);
 
   useEffect(() => {
     let cancel = false;
@@ -108,7 +109,7 @@ export function BoardScreen() {
   const shown = rows ? filterRows(rows, query) : [];
   const split = splitPodium(rows ?? [], query);
   const me = viewer.state === "signedIn" ? viewer.me : null;
-  const canEndorse = Boolean(me?.verified);
+  const canEndorse = Boolean(me?.onboarding?.completed);
   const periodLabel = PERIODS.find((item) => item.id === period)?.label ?? period;
   const empty = rows ? emptyKind({ rows: rows.length, shown: shown.length, filtered, query }) : "none";
 
@@ -207,6 +208,13 @@ export function BoardScreen() {
         </div>
       </div>
       <Notice error={error} />
+      {error && !rows ? (
+        <p className="form-end">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setReload((value) => value + 1)}>
+            Try again
+          </button>
+        </p>
+      ) : null}
       {rows ? (
         <div className="results" data-stale={stale ? "true" : undefined} aria-busy={stale}>
           <Podium

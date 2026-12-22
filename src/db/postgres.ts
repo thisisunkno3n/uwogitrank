@@ -294,6 +294,18 @@ export class PostgresStore implements Store {
     return rows.map(mapUser);
   }
 
+  async listPublicUsers(): Promise<UserRecord[]> {
+    const rows = await this.sql<UserRow[]>`
+      select * from users
+      where verified_at is not null
+        and onboarding_completed_at is not null
+        and faculty_slug is not null
+        and program_slug is not null
+      order by lower(login) asc
+    `;
+    return rows.map(mapUser);
+  }
+
   async listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]> {
     const start = startOfUtcDay(today);
     const rows = await this.sql<UserRow[]>`
@@ -301,6 +313,9 @@ export class PostgresStore implements Store {
       from users u
       left join github_stats g on g.user_id = u.id
       where u.verified_at is not null
+        and u.onboarding_completed_at is not null
+        and u.faculty_slug is not null
+        and u.program_slug is not null
         and (g.fetched_at is null or g.fetched_at < ${start}::timestamptz)
       order by g.fetched_at asc nulls first, lower(u.login) asc
       limit ${Math.max(0, limit)}
@@ -315,6 +330,9 @@ export class PostgresStore implements Store {
       from users u
       left join github_stats g on g.user_id = u.id
       where u.verified_at is not null
+        and u.onboarding_completed_at is not null
+        and u.faculty_slug is not null
+        and u.program_slug is not null
         and (g.fetched_at is null or g.fetched_at < ${start}::timestamptz)
     `;
     return Number(row?.count ?? 0);
@@ -370,6 +388,9 @@ export class PostgresStore implements Store {
       set onboarding_completed_at = coalesce(onboarding_completed_at, ${stamp}::timestamptz),
           updated_at = ${stamp}::timestamptz
       where id = ${userId}::uuid
+        and verified_at is not null
+        and faculty_slug is not null
+        and program_slug is not null
       returning *
     `;
     if (!row) throw new StoreError("not_found");

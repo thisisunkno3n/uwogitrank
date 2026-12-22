@@ -17,8 +17,11 @@ import { hashesMatch } from "@/domain/codes";
 import { HttpError, json, readJson } from "@/domain/http";
 import { isGitHubLogin } from "@/domain/login";
 import { catalogNote, listFaculties } from "@/domain/faculties";
-import { safeInternalPath } from "@/domain/profile";
+import { isPubliclyListed, safeInternalPath } from "@/domain/profile";
 import { searchPrograms } from "@/domain/programSearch";
+import { resetSql } from "@/db/createStore";
+import { withTimeout } from "@/db/timeout";
+import { refreshOneUser } from "@/jobs/refresh";
 import type { AppDeps } from "@/server/deps";
 import { AVATAR_MAX_BYTES, detectImage, uploadAvatarObject } from "@/storage/avatars";
 import {
@@ -35,6 +38,9 @@ import {
   toggleEndorsementForLogin,
   updateMyProfile,
 } from "@/server/actions";
+
+const LEADERBOARD_TIMEOUT_MS = 8_000;
+const ONBOARDING_REFRESH_BUDGET_MS = 7_000;
 
 function redirect(location: string, cookies: string[] = []): Response {
   const headers = new Headers();
@@ -75,12 +81,13 @@ export function handleProgramSearch(request: Request): Response {
   return json(200, { query, matches: searchPrograms(query) });
 }
 
+function joinErrorRedirect(code: string, cookies: string[] = []): Response {
+  return redirect(withBasePath(`/join?error=${encodeURIComponent(code)}`), cookies);
+}
+
 export function handleGitHubStart(config: AppConfig, now: Date, request?: Request): Response {
   if (!config.sessionSecret || !config.githubClientId || !config.githubClientSecret) {
-    return json(503, {
-      error: "oauth_unconfigured",
-      message: "GitHub OAuth is not configured. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.",
-    });
+    return joinErrorRedirect("oauth_unconfigured");
   }
   const next = request ? safeInternalPath(new URL(request.url).searchParams.get("next")) : null;
   const state = issueState(config.sessionSecret, now.getTime(), next);
@@ -88,30 +95,41 @@ export function handleGitHubStart(config: AppConfig, now: Date, request?: Reques
   return redirect(oauth.authorizationUrl(state), [stateCookie(config, state)]);
 }
 
+/** Cancel, expiry, and missing-code replies do not need the database. */
+export function earlyGitHubCallbackRedirect(request: Request, config: AppConfig, now: Date): Response | null {
+  if (!config.sessionSecret || !config.githubClientId || !config.githubClientSecret) {
+    return joinErrorRedirect("oauth_unconfigured");
+  }
+  const url = new URL(request.url);
+  const clearState = [clearCookie(config, STATE_COOKIE)];
+  if (url.searchParams.get("error")) {
+    return joinErrorRedirect("oauth_cancelled", clearState);
+  }
+  const state = url.searchParams.get("state") ?? "";
+  const cookie = readCookie(request, STATE_COOKIE) ?? "";
+  const statePayload = readStatePayload(cookie, config.sessionSecret, now.getTime());
+  const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && Boolean(statePayload);
+  if (!stateOk) {
+    return joinErrorRedirect("bad_state", clearState);
+  }
+  if (!url.searchParams.get("code")) return joinErrorRedirect("missing_code", clearState);
+  return null;
+}
+
 export async function handleGitHubCallback(
   request: Request,
   deps: AppDeps & { oauth?: GitHubOAuthClient },
 ): Promise<Response> {
-  if (!deps.config.sessionSecret || !deps.config.githubClientId || !deps.config.githubClientSecret) {
-    return json(503, { error: "oauth_unconfigured", message: "GitHub OAuth is not configured." });
-  }
+  const early = earlyGitHubCallbackRedirect(request, deps.config, deps.now);
+  if (early) return early;
   const url = new URL(request.url);
-  if (url.searchParams.get("error")) {
-    return json(400, { error: "oauth_cancelled", message: "GitHub sign in was cancelled." });
-  }
   const state = url.searchParams.get("state") ?? "";
   const cookie = readCookie(request, STATE_COOKIE) ?? "";
   const statePayload = readStatePayload(cookie, deps.config.sessionSecret, deps.now.getTime());
-  const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && Boolean(statePayload);
-  if (!stateOk) {
-    return json(400, { error: "bad_state", message: `Sign in expired. Start again at ${withBasePath("/api/auth/github")}.` });
-  }
   const nextPath = safeInternalPath(statePayload?.next) ?? "/signed-in";
   const code = url.searchParams.get("code");
-  if (!code) return json(400, { error: "missing_code", message: "GitHub did not return a code." });
+  if (!code) return joinErrorRedirect("missing_code", [clearCookie(deps.config, STATE_COOKIE)]);
   const oauth = deps.oauth ?? createGitHubOAuthClient(deps.config);
-  const accessToken = await oauth.exchangeCode(code);
-  const identity = await oauth.fetchIdentity(accessToken);
   const pendingToken = readCookie(request, PENDING_EMAIL_COOKIE);
   const pendingEmail =
     pendingToken && deps.config.sessionSecret
@@ -120,43 +138,49 @@ export async function handleGitHubCallback(
   const clearCookies = [clearCookie(deps.config, STATE_COOKIE)];
   if (pendingToken) clearCookies.push(clearCookie(deps.config, PENDING_EMAIL_COOKIE));
   try {
-    let user = await completeGitHubLogin(deps.store, identity, deps.now);
-    if (pendingEmail && !user.verifiedAt) {
-      const githubHasPending = identity.emails.some(
-        (email) => email.verified && email.email.trim().toLowerCase() === pendingEmail,
-      );
-      const githubHasUwo = identity.emails.some((email) => email.verified && email.email.trim().toLowerCase().endsWith("@uwo.ca"));
-      if (githubHasPending || githubHasUwo) {
-        user = (await deps.store.getUserById(user.id)) ?? user;
-      } else {
-        try {
-          await requestVerificationCode({
-            store: deps.store,
-            userId: user.id,
-            rawEmail: pendingEmail,
-            now: deps.now,
-            codePepper: deps.config.codePepper,
-            email: deps.email,
-            sink: deps.sink,
-            devSinkEnabled: deps.config.devCodeSink,
-          });
-        } catch (error) {
-          if (!(error instanceof HttpError)) throw error;
+    const accessToken = await oauth.exchangeCode(code);
+    const identity = await oauth.fetchIdentity(accessToken);
+    try {
+      let user = await completeGitHubLogin(deps.store, identity, deps.now);
+      if (pendingEmail && !user.verifiedAt) {
+        const githubHasPending = identity.emails.some(
+          (email) => email.verified && email.email.trim().toLowerCase() === pendingEmail,
+        );
+        const githubHasUwo = identity.emails.some((email) => email.verified && email.email.trim().toLowerCase().endsWith("@uwo.ca"));
+        if (githubHasPending || githubHasUwo) {
+          user = (await deps.store.getUserById(user.id)) ?? user;
+        } else {
+          try {
+            await requestVerificationCode({
+              store: deps.store,
+              userId: user.id,
+              rawEmail: pendingEmail,
+              now: deps.now,
+              codePepper: deps.config.codePepper,
+              email: deps.email,
+              sink: deps.sink,
+              devSinkEnabled: deps.config.devCodeSink,
+            });
+          } catch (error) {
+            if (!(error instanceof HttpError)) throw error;
+          }
         }
       }
-    }
-    const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-    return redirect(withBasePath(nextPath), [session, ...clearCookies]);
-  } catch (error) {
-    if (error instanceof HttpError && error.code === "email_taken") {
-      const user = await deps.store.getUserByLogin(identity.login);
-      if (user) {
-        const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-        const join = nextPath.includes("?") ? `${nextPath}&error=email_taken` : `${nextPath}?error=email_taken`;
-        return redirect(withBasePath(join), [session, ...clearCookies]);
+      const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
+      const destination = isPubliclyListed(user) ? nextPath : "/join";
+      return redirect(withBasePath(destination), [session, ...clearCookies]);
+    } catch (error) {
+      if (error instanceof HttpError && error.code === "email_taken") {
+        const user = await deps.store.getUserByLogin(identity.login);
+        if (user) {
+          const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
+          return joinErrorRedirect("email_taken", [session, ...clearCookies]);
+        }
       }
+      throw error;
     }
-    throw error;
+  } catch {
+    return joinErrorRedirect("oauth_failed", clearCookies);
   }
 }
 
@@ -233,7 +257,21 @@ export async function handleOnboardingEmail(request: Request, deps: AppDeps): Pr
 export async function handleOnboardingComplete(request: Request, deps: AppDeps): Promise<Response> {
   const user = await requireUser(request, deps);
   const updated = await completeOnboarding(deps.store, user.id, deps.now);
-  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+  if (deps.github) {
+    const stats = await deps.store.getGithubStats(updated.id);
+    if (!stats?.hasSuccessfulFetch) {
+      try {
+        await withTimeout(
+          refreshOneUser({ store: deps.store, github: deps.github, user: updated, now: deps.now }),
+          ONBOARDING_REFRESH_BUDGET_MS,
+        );
+      } catch {
+        /* The student is on the board either way. The nightly job fills GitHub totals. */
+      }
+    }
+  }
+  const fresh = (await deps.store.getUserById(updated.id)) ?? updated;
+  return json(200, await myAccount(deps.store, fresh, deps.config.publicAppUrl, deps.now));
 }
 
 export async function handleAvatarUpload(request: Request, deps: AppDeps): Promise<Response> {
@@ -267,15 +305,19 @@ export async function handleAvatarDelete(request: Request, deps: AppDeps): Promi
 
 export async function handleLeaderboard(request: Request, deps: AppDeps): Promise<Response> {
   const url = new URL(request.url);
-  const board = await buildLeaderboard({
-    store: deps.store,
-    periodRaw: url.searchParams.get("period"),
-    facultyRaw: url.searchParams.get("faculty"),
-    programRaw: url.searchParams.get("program"),
-    viewerId: viewerId(request, deps.config, deps.now),
-    publicAppUrl: deps.config.publicAppUrl,
-    now: deps.now,
-  });
+  const board = await withTimeout(
+    buildLeaderboard({
+      store: deps.store,
+      periodRaw: url.searchParams.get("period"),
+      facultyRaw: url.searchParams.get("faculty"),
+      programRaw: url.searchParams.get("program"),
+      viewerId: viewerId(request, deps.config, deps.now),
+      publicAppUrl: deps.config.publicAppUrl,
+      now: deps.now,
+    }),
+    LEADERBOARD_TIMEOUT_MS,
+    resetSql,
+  );
   return json(200, board);
 }
 
@@ -309,7 +351,7 @@ export async function handleGetBattle(id: string, deps: AppDeps): Promise<Respon
   if (!battle) throw new HttpError(404, "Battle not found.", "not_found");
   const left = await deps.store.getUserById(battle.leftUserId);
   const right = await deps.store.getUserById(battle.rightUserId);
-  if (!left || !right) throw new HttpError(404, "Battle not found.", "not_found");
+  if (!isPubliclyListed(left) || !isPubliclyListed(right)) throw new HttpError(404, "Battle not found.", "not_found");
   return json(200, {
     battleId: battle.id,
     left: { login: left.login, elo: left.elo },

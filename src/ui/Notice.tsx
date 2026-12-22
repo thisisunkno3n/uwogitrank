@@ -10,7 +10,7 @@ export function Notice({ error }: { error: unknown }) {
     <p className="notice" role="alert">
       {message}
       {code === "unauthenticated" ? <a href={SIGN_IN_HREF}>Log in</a> : null}
-      {code === "unverified" ? <a href={withBasePath("/join")}>Verify your email</a> : null}
+      {code === "unverified" || code === "onboarding_incomplete" ? <a href={withBasePath("/join")}>Finish joining</a> : null}
     </p>
   );
 }

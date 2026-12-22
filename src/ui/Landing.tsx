@@ -60,7 +60,8 @@ export function Landing() {
         <p className="hero-account rise" style={{ animationDelay: "290ms" }}>
           {viewer.state === "signedIn" ? (
             <>
-              Signed in as <a href={withBasePath("/signed-in")}>{accountName(viewer.me)}</a>
+              Signed in as{" "}
+              <a href={withBasePath(viewer.me.onboarding?.completed ? "/signed-in" : "/join")}>{accountName(viewer.me)}</a>
             </>
           ) : (
             <>

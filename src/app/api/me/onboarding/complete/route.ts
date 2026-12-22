@@ -4,6 +4,7 @@ import { respond } from "@/server/respond";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 15;
 
 export async function POST(request: Request) {
   try {

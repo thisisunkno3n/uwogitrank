@@ -52,7 +52,7 @@ export function standing(
   if (viewer.state === "unknown") return null;
   if (viewer.state === "signedOut") return { kind: "signedOut" };
   const { me } = viewer;
-  if (!me.verified) return { kind: "unverified", login: me.login };
+  if (!me.verified || !me.onboarding?.completed) return { kind: "unverified", login: me.login };
   if (!rows) return { kind: "loading" };
   const row = findRow(rows, me.login);
   if (!row) return { kind: "outside", login: me.login, filtered };
