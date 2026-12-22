@@ -1,115 +1,202 @@
 {
-  "note": "Starter list, not Western's full program catalog. Edit this file to add a program. Computer Science is under Science. Every faculty includes Other.",
+  "note": "Western University faculties and programs used by Git Rank. Aliases feed autocomplete. Computer Science is under Science. Software Engineering is under Engineering. Every faculty includes Other.",
   "faculties": [
     {
       "slug": "arts-and-humanities",
-      "name": "Arts and Humanities",
+      "name": "Arts & Humanities",
+      "aliases": ["arts", "humanities", "arts and humanities", "fah"],
       "programs": [
-        { "slug": "english", "name": "English" },
-        { "slug": "history", "name": "History" },
-        { "slug": "philosophy", "name": "Philosophy" },
-        { "slug": "visual-arts", "name": "Visual Arts" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "english", "name": "English", "aliases": ["english literature"] },
+        { "slug": "history", "name": "History", "aliases": [] },
+        { "slug": "philosophy", "name": "Philosophy", "aliases": ["phil"] },
+        { "slug": "visual-arts", "name": "Visual Arts", "aliases": ["art"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "education",
       "name": "Education",
+      "aliases": ["edu", "faculty of education"],
       "programs": [
-        { "slug": "education", "name": "Education" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "education", "name": "Education", "aliases": ["bed", "b.ed"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "engineering",
       "name": "Engineering",
+      "aliases": ["eng", "faculty of engineering"],
       "programs": [
-        { "slug": "chemical-engineering", "name": "Chemical Engineering" },
-        { "slug": "civil-engineering", "name": "Civil Engineering" },
-        { "slug": "electrical-engineering", "name": "Electrical Engineering" },
-        { "slug": "mechanical-engineering", "name": "Mechanical Engineering" },
-        { "slug": "mechatronic-systems-engineering", "name": "Mechatronic Systems Engineering" },
-        { "slug": "software-engineering", "name": "Software Engineering" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "software-engineering", "name": "Software Engineering", "aliases": ["se", "softeng", "software eng", "software"] },
+        { "slug": "computer-engineering", "name": "Computer Engineering", "aliases": ["ce", "compeng", "comp eng"] },
+        { "slug": "electrical-engineering", "name": "Electrical Engineering", "aliases": ["ee", "electrical"] },
+        { "slug": "mechanical-engineering", "name": "Mechanical Engineering", "aliases": ["me", "mechanical"] },
+        { "slug": "mechatronic-systems-engineering", "name": "Mechatronic Systems Engineering", "aliases": ["mse", "mechatronics", "tron"] },
+        { "slug": "civil-engineering", "name": "Civil Engineering", "aliases": ["civil"] },
+        { "slug": "chemical-engineering", "name": "Chemical Engineering", "aliases": ["chem eng", "chemical"] },
+        { "slug": "biomedical-engineering", "name": "Biomedical Engineering", "aliases": ["bme", "biomed"] },
+        { "slug": "integrated-engineering", "name": "Integrated Engineering", "aliases": ["integrated"] },
+        { "slug": "engineering", "name": "Engineering", "aliases": ["eng"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "health-sciences",
       "name": "Health Sciences",
+      "aliases": ["health sci", "fhs"],
       "programs": [
-        { "slug": "health-studies", "name": "Health Studies" },
-        { "slug": "kinesiology", "name": "Kinesiology" },
-        { "slug": "nursing", "name": "Nursing" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "health-studies", "name": "Health Studies", "aliases": [] },
+        { "slug": "kinesiology", "name": "Kinesiology", "aliases": ["kines"] },
+        { "slug": "nursing", "name": "Nursing", "aliases": ["nurs"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "information-and-media-studies",
       "name": "Information and Media Studies",
+      "aliases": ["fims", "media studies"],
       "programs": [
         {
           "slug": "media-information-and-technoculture",
-          "name": "Media, Information, and Technoculture"
+          "name": "Media, Information, and Technoculture",
+          "aliases": ["mit", "media information technoculture", "fims", "media information and technoculture"]
         },
-        { "slug": "other", "name": "Other" }
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "ivey",
       "name": "Ivey Business School",
+      "aliases": ["ivey", "business", "ivey business"],
       "programs": [
-        { "slug": "hba", "name": "HBA" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "hba", "name": "HBA", "aliases": ["hba", "ivey", "ivey hba", "business", "honors business administration"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "law",
       "name": "Law",
+      "aliases": ["western law"],
       "programs": [
-        { "slug": "law", "name": "Law" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "law", "name": "Law", "aliases": ["jd"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "music",
       "name": "Music",
+      "aliases": ["don wright", "faculty of music"],
       "programs": [
-        { "slug": "music", "name": "Music" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "music", "name": "Music", "aliases": [] },
+        { "slug": "other", "name": "Other", "aliases": [] }
+      ]
+    },
+    {
+      "slug": "nursing",
+      "name": "Nursing",
+      "aliases": ["nursing school"],
+      "programs": [
+        { "slug": "nursing", "name": "Nursing", "aliases": ["nurs", "bscn"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "schulich",
       "name": "Schulich School of Medicine and Dentistry",
+      "aliases": ["schulich", "medicine", "dentistry"],
       "programs": [
-        { "slug": "medicine", "name": "Medicine" },
-        { "slug": "dentistry", "name": "Dentistry" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "medicine", "name": "Medicine", "aliases": ["md"] },
+        { "slug": "dentistry", "name": "Dentistry", "aliases": ["dds"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "science",
       "name": "Science",
+      "aliases": ["faculty of science"],
       "programs": [
-        { "slug": "computer-science", "name": "Computer Science" },
-        { "slug": "biology", "name": "Biology" },
-        { "slug": "chemistry", "name": "Chemistry" },
-        { "slug": "data-science", "name": "Data Science" },
-        { "slug": "mathematics", "name": "Mathematics" },
-        { "slug": "physics", "name": "Physics" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "computer-science", "name": "Computer Science", "aliases": ["cs", "compsci", "comp sci", "computer science", "cptsci"] },
+        { "slug": "data-science", "name": "Data Science", "aliases": ["ds", "data sci"] },
+        { "slug": "mathematics", "name": "Mathematics", "aliases": ["math", "maths"] },
+        { "slug": "actuarial-science", "name": "Actuarial Science", "aliases": ["actuarial", "actsci"] },
+        { "slug": "applied-mathematics", "name": "Applied Mathematics", "aliases": ["applied math", "appl math"] },
+        { "slug": "physics", "name": "Physics", "aliases": ["phys"] },
+        { "slug": "biology", "name": "Biology", "aliases": ["bio"] },
+        { "slug": "chemistry", "name": "Chemistry", "aliases": ["chem"] },
+        { "slug": "medical-sciences", "name": "Medical Sciences", "aliases": ["med sci", "medsci", "bmsc", "medical science"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
     },
     {
       "slug": "social-science",
       "name": "Social Science",
+      "aliases": ["socsci", "social sci", "faculty of social science"],
       "programs": [
-        { "slug": "economics", "name": "Economics" },
-        { "slug": "political-science", "name": "Political Science" },
-        { "slug": "psychology", "name": "Psychology" },
-        { "slug": "sociology", "name": "Sociology" },
-        { "slug": "other", "name": "Other" }
+        { "slug": "bmos", "name": "BMOS", "aliases": ["bmos", "dan management", "management", "mos"] },
+        { "slug": "economics", "name": "Economics", "aliases": ["econ"] },
+        { "slug": "psychology", "name": "Psychology", "aliases": ["psych"] },
+        { "slug": "political-science", "name": "Political Science", "aliases": ["poli sci", "polisci", "politics"] },
+        { "slug": "sociology", "name": "Sociology", "aliases": ["soc"] },
+        { "slug": "other", "name": "Other", "aliases": [] }
       ]
+    }
+  ],
+  "dualDegrees": [
+    {
+      "label": "Computer Science + HBA",
+      "aliases": ["cs hba", "cs + hba", "compsci hba", "compsci + hba", "computer science hba", "cs ivey", "cs/ivey"],
+      "facultySlug": "science",
+      "programSlug": "computer-science",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "Software Engineering + HBA",
+      "aliases": ["se hba", "se + hba", "se + ivey", "softeng hba", "software engineering hba"],
+      "facultySlug": "engineering",
+      "programSlug": "software-engineering",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "Engineering + HBA",
+      "aliases": ["eng hba", "engineering hba", "engineering + hba", "eng + ivey"],
+      "facultySlug": "engineering",
+      "programSlug": "engineering",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "BMOS + HBA",
+      "aliases": ["bmos hba", "bmos + hba", "bmos ivey", "management hba"],
+      "facultySlug": "social-science",
+      "programSlug": "bmos",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "Medical Sciences + HBA",
+      "aliases": ["med sci hba", "medsci hba", "bmsc hba", "medical sciences + hba"],
+      "facultySlug": "science",
+      "programSlug": "medical-sciences",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "MIT + HBA",
+      "aliases": ["mit hba", "mit + hba", "fims hba", "mit ivey"],
+      "facultySlug": "information-and-media-studies",
+      "programSlug": "media-information-and-technoculture",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
+    },
+    {
+      "label": "Economics + HBA",
+      "aliases": ["econ hba", "econ + hba", "economics hba", "economics + ivey"],
+      "facultySlug": "social-science",
+      "programSlug": "economics",
+      "secondaryFacultySlug": "ivey",
+      "secondaryProgramSlug": "hba"
     }
   ]
 }

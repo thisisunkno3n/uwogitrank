@@ -55,7 +55,23 @@ describe("leaderboard snapshot deltas", () => {
     );
     const body = await response.json();
     expect(Object.keys(body.rows[0]).sort()).toEqual(
-      ["breakdown", "contributor", "elo", "endorse", "faculty", "program", "rank", "score", "share"].sort(),
+      [
+        "breakdown",
+        "contributor",
+        "elo",
+        "endorse",
+        "faculty",
+        "linkedinUrl",
+        "program",
+        "programLabel",
+        "rank",
+        "score",
+        "secondaryFaculty",
+        "secondaryProgram",
+        "share",
+        "websiteUrl",
+        "xUrl",
+      ].sort(),
     );
   });
 

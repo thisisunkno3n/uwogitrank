@@ -1,5 +1,7 @@
 import type { CodeStatus } from "@/domain/codes";
 
+export type DisplayPreference = "name" | "alias";
+
 export interface UserRecord {
   id: string;
   githubId: number;
@@ -9,6 +11,16 @@ export interface UserRecord {
   htmlUrl: string | null;
   facultySlug: string | null;
   programSlug: string | null;
+  secondaryFacultySlug: string | null;
+  secondaryProgramSlug: string | null;
+  fullName: string | null;
+  alias: string | null;
+  displayPreference: DisplayPreference;
+  xUrl: string | null;
+  linkedinUrl: string | null;
+  websiteUrl: string | null;
+  customAvatarUrl: string | null;
+  onboardingCompletedAt: string | null;
   elo: number;
   verifiedAt: string | null;
   createdAt: string;
@@ -21,6 +33,20 @@ export interface GithubIdentityInput {
   displayName: string | null;
   avatarUrl: string | null;
   htmlUrl: string | null;
+}
+
+export interface ProfilePatch {
+  facultySlug?: string | null;
+  programSlug?: string | null;
+  secondaryFacultySlug?: string | null;
+  secondaryProgramSlug?: string | null;
+  fullName?: string | null;
+  alias?: string | null;
+  displayPreference?: DisplayPreference;
+  xUrl?: string | null;
+  linkedinUrl?: string | null;
+  websiteUrl?: string | null;
+  customAvatarUrl?: string | null;
 }
 
 export interface VerifiedEmailRecord {
@@ -62,6 +88,33 @@ export interface BattleRecord {
   createdAt: string;
 }
 
+export function emptyProfileFields(): Pick<
+  UserRecord,
+  | "secondaryFacultySlug"
+  | "secondaryProgramSlug"
+  | "fullName"
+  | "alias"
+  | "displayPreference"
+  | "xUrl"
+  | "linkedinUrl"
+  | "websiteUrl"
+  | "customAvatarUrl"
+  | "onboardingCompletedAt"
+> {
+  return {
+    secondaryFacultySlug: null,
+    secondaryProgramSlug: null,
+    fullName: null,
+    alias: null,
+    displayPreference: "name",
+    xUrl: null,
+    linkedinUrl: null,
+    websiteUrl: null,
+    customAvatarUrl: null,
+    onboardingCompletedAt: null,
+  };
+}
+
 export interface Store {
   upsertGitHubUser(input: GithubIdentityInput, now: Date): Promise<UserRecord>;
   getUserById(id: string): Promise<UserRecord | null>;
@@ -70,6 +123,8 @@ export interface Store {
   listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]>;
   countUsersDueForRefresh(today: string): Promise<number>;
   setProfile(userId: string, facultySlug: string, programSlug: string, now: Date): Promise<UserRecord>;
+  updateProfile(userId: string, patch: ProfilePatch, now: Date): Promise<UserRecord>;
+  completeOnboarding(userId: string, now: Date): Promise<UserRecord>;
   markVerified(userId: string, email: string, source: "github" | "code", now: Date): Promise<UserRecord>;
   getVerifiedEmail(email: string): Promise<VerifiedEmailRecord | null>;
   verifiedEmailForUser(userId: string): Promise<VerifiedEmailRecord | null>;

@@ -9,11 +9,13 @@ import type {
   BattleRecord,
   GithubIdentityInput,
   GithubStatsRecord,
+  ProfilePatch,
   SnapshotRecord,
   Store,
   UserRecord,
   VerifiedEmailRecord,
 } from "@/db/types";
+import { emptyProfileFields } from "@/db/types";
 
 interface CodeRow {
   id: string;
@@ -96,6 +98,7 @@ export class MemoryStore implements Store {
       htmlUrl: input.htmlUrl,
       facultySlug: null,
       programSlug: null,
+      ...emptyProfileFields(),
       elo: 1200,
       verifiedAt: null,
       createdAt: stamp,
@@ -151,11 +154,33 @@ export class MemoryStore implements Store {
   }
 
   async setProfile(userId: string, facultySlug: string, programSlug: string, now: Date): Promise<UserRecord> {
+    return this.updateProfile(userId, { facultySlug, programSlug }, now);
+  }
+
+  async updateProfile(userId: string, patch: ProfilePatch, now: Date): Promise<UserRecord> {
     const user = this.users.get(userId);
     if (!user) throw new StoreError("not_found");
-    user.facultySlug = facultySlug;
-    user.programSlug = programSlug;
+    if (patch.facultySlug !== undefined) user.facultySlug = patch.facultySlug;
+    if (patch.programSlug !== undefined) user.programSlug = patch.programSlug;
+    if (patch.secondaryFacultySlug !== undefined) user.secondaryFacultySlug = patch.secondaryFacultySlug;
+    if (patch.secondaryProgramSlug !== undefined) user.secondaryProgramSlug = patch.secondaryProgramSlug;
+    if (patch.fullName !== undefined) user.fullName = patch.fullName;
+    if (patch.alias !== undefined) user.alias = patch.alias;
+    if (patch.displayPreference !== undefined) user.displayPreference = patch.displayPreference;
+    if (patch.xUrl !== undefined) user.xUrl = patch.xUrl;
+    if (patch.linkedinUrl !== undefined) user.linkedinUrl = patch.linkedinUrl;
+    if (patch.websiteUrl !== undefined) user.websiteUrl = patch.websiteUrl;
+    if (patch.customAvatarUrl !== undefined) user.customAvatarUrl = patch.customAvatarUrl;
     user.updatedAt = now.toISOString();
+    return clone(user);
+  }
+
+  async completeOnboarding(userId: string, now: Date): Promise<UserRecord> {
+    const user = this.users.get(userId);
+    if (!user) throw new StoreError("not_found");
+    const stamp = now.toISOString();
+    if (!user.onboardingCompletedAt) user.onboardingCompletedAt = stamp;
+    user.updatedAt = stamp;
     return clone(user);
   }
 

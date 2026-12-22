@@ -1,25 +1,39 @@
 import { withBasePath } from "@/basePath";
 import type { AppConfig } from "@/config";
-import { clearCookie, readCookie, sessionCookie, stateCookie } from "@/auth/cookies";
+import { clearCookie, pendingEmailCookie, readCookie, sessionCookie, stateCookie } from "@/auth/cookies";
 import { createGitHubOAuthClient, type GitHubOAuthClient } from "@/auth/githubOAuth";
-import { issueSession, issueState, readSession, readState, SESSION_COOKIE, STATE_COOKIE } from "@/auth/tokens";
+import {
+  issuePendingEmail,
+  issueSession,
+  issueState,
+  PENDING_EMAIL_COOKIE,
+  readPendingEmail,
+  readSession,
+  readStatePayload,
+  SESSION_COOKIE,
+  STATE_COOKIE,
+} from "@/auth/tokens";
 import { hashesMatch } from "@/domain/codes";
 import { HttpError, json, readJson } from "@/domain/http";
 import { isGitHubLogin } from "@/domain/login";
-import { listFaculties } from "@/domain/faculties";
-import type { Store } from "@/db/types";
+import { catalogNote, listFaculties } from "@/domain/faculties";
+import { safeInternalPath } from "@/domain/profile";
+import { searchPrograms } from "@/domain/programSearch";
 import type { AppDeps } from "@/server/deps";
+import { AVATAR_MAX_BYTES, detectImage, uploadAvatarObject } from "@/storage/avatars";
 import {
   buildLeaderboard,
   castVote,
   completeGitHubLogin,
+  completeOnboarding,
   confirmVerificationCode,
   getPublicProfile,
   myAccount,
   openBattle,
+  requestPendingEmail,
   requestVerificationCode,
   toggleEndorsementForLogin,
-  updateProfile,
+  updateMyProfile,
 } from "@/server/actions";
 
 function redirect(location: string, cookies: string[] = []): Response {
@@ -51,19 +65,25 @@ export function handleHealth(now = new Date()): Response {
 
 export function handleFaculties(): Response {
   return json(200, {
-    note: "Starter list, not Western's full program catalog. Computer Science is under Science.",
+    note: catalogNote(),
     faculties: listFaculties(),
   });
 }
 
-export function handleGitHubStart(config: AppConfig, now: Date): Response {
+export function handleProgramSearch(request: Request): Response {
+  const query = new URL(request.url).searchParams.get("q") ?? "";
+  return json(200, { query, matches: searchPrograms(query) });
+}
+
+export function handleGitHubStart(config: AppConfig, now: Date, request?: Request): Response {
   if (!config.sessionSecret || !config.githubClientId || !config.githubClientSecret) {
     return json(503, {
       error: "oauth_unconfigured",
       message: "GitHub OAuth is not configured. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.",
     });
   }
-  const state = issueState(config.sessionSecret, now.getTime());
+  const next = request ? safeInternalPath(new URL(request.url).searchParams.get("next")) : null;
+  const state = issueState(config.sessionSecret, now.getTime(), next);
   const oauth = createGitHubOAuthClient(config);
   return redirect(oauth.authorizationUrl(state), [stateCookie(config, state)]);
 }
@@ -81,25 +101,59 @@ export async function handleGitHubCallback(
   }
   const state = url.searchParams.get("state") ?? "";
   const cookie = readCookie(request, STATE_COOKIE) ?? "";
-  const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && readState(cookie, deps.config.sessionSecret, deps.now.getTime());
+  const statePayload = readStatePayload(cookie, deps.config.sessionSecret, deps.now.getTime());
+  const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && Boolean(statePayload);
   if (!stateOk) {
     return json(400, { error: "bad_state", message: `Sign in expired. Start again at ${withBasePath("/api/auth/github")}.` });
   }
+  const nextPath = safeInternalPath(statePayload?.next) ?? "/signed-in";
   const code = url.searchParams.get("code");
   if (!code) return json(400, { error: "missing_code", message: "GitHub did not return a code." });
   const oauth = deps.oauth ?? createGitHubOAuthClient(deps.config);
   const accessToken = await oauth.exchangeCode(code);
   const identity = await oauth.fetchIdentity(accessToken);
+  const pendingToken = readCookie(request, PENDING_EMAIL_COOKIE);
+  const pendingEmail =
+    pendingToken && deps.config.sessionSecret
+      ? readPendingEmail(pendingToken, deps.config.sessionSecret, deps.now.getTime())
+      : null;
+  const clearCookies = [clearCookie(deps.config, STATE_COOKIE)];
+  if (pendingToken) clearCookies.push(clearCookie(deps.config, PENDING_EMAIL_COOKIE));
   try {
-    const user = await completeGitHubLogin(deps.store, identity, deps.now);
+    let user = await completeGitHubLogin(deps.store, identity, deps.now);
+    if (pendingEmail && !user.verifiedAt) {
+      const githubHasPending = identity.emails.some(
+        (email) => email.verified && email.email.trim().toLowerCase() === pendingEmail,
+      );
+      const githubHasUwo = identity.emails.some((email) => email.verified && email.email.trim().toLowerCase().endsWith("@uwo.ca"));
+      if (githubHasPending || githubHasUwo) {
+        user = (await deps.store.getUserById(user.id)) ?? user;
+      } else {
+        try {
+          await requestVerificationCode({
+            store: deps.store,
+            userId: user.id,
+            rawEmail: pendingEmail,
+            now: deps.now,
+            codePepper: deps.config.codePepper,
+            email: deps.email,
+            sink: deps.sink,
+            devSinkEnabled: deps.config.devCodeSink,
+          });
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+        }
+      }
+    }
     const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-    return redirect(withBasePath("/signed-in"), [session, clearCookie(deps.config, STATE_COOKIE)]);
+    return redirect(withBasePath(nextPath), [session, ...clearCookies]);
   } catch (error) {
     if (error instanceof HttpError && error.code === "email_taken") {
       const user = await deps.store.getUserByLogin(identity.login);
       if (user) {
         const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-        return redirect(withBasePath("/signed-in?error=email_taken"), [session, clearCookie(deps.config, STATE_COOKIE)]);
+        const join = nextPath.includes("?") ? `${nextPath}&error=email_taken` : `${nextPath}?error=email_taken`;
+        return redirect(withBasePath(join), [session, ...clearCookies]);
       }
     }
     throw error;
@@ -155,11 +209,59 @@ export async function handleMe(request: Request, deps: AppDeps): Promise<Respons
 
 export async function handleUpdateMe(request: Request, deps: AppDeps): Promise<Response> {
   const user = await requireUser(request, deps);
-  const body = (await readJson(request)) as { faculty?: unknown; program?: unknown };
-  if (!body || typeof body !== "object" || typeof body.faculty !== "string" || typeof body.program !== "string") {
-    throw new HttpError(400, "Send {\"faculty\":\"science\",\"program\":\"computer-science\"}.", "bad_json");
+  const body = (await readJson(request)) as Record<string, unknown>;
+  if (!body || typeof body !== "object") {
+    throw new HttpError(400, "Send a JSON profile object.", "bad_json");
   }
-  const updated = await updateProfile(deps.store, user.id, body.faculty, body.program, deps.now);
+  const updated = await updateMyProfile(deps.store, user.id, body, deps.now);
+  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+}
+
+export async function handleOnboardingEmail(request: Request, deps: AppDeps): Promise<Response> {
+  if (!deps.config.sessionSecret) {
+    throw new HttpError(503, "SESSION_SECRET is not set.", "oauth_unconfigured");
+  }
+  const body = (await readJson(request)) as { email?: unknown };
+  if (!body || typeof body !== "object" || typeof body.email !== "string") {
+    throw new HttpError(400, "Send {\"email\":\"you@uwo.ca\"}.", "bad_json");
+  }
+  const email = await requestPendingEmail(deps.store, body.email);
+  const token = issuePendingEmail(email, deps.config.sessionSecret, deps.now.getTime());
+  return json(200, { ok: true, email }, new Headers({ "set-cookie": pendingEmailCookie(deps.config, token) }));
+}
+
+export async function handleOnboardingComplete(request: Request, deps: AppDeps): Promise<Response> {
+  const user = await requireUser(request, deps);
+  const updated = await completeOnboarding(deps.store, user.id, deps.now);
+  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+}
+
+export async function handleAvatarUpload(request: Request, deps: AppDeps): Promise<Response> {
+  const user = await requireUser(request, deps);
+  const form = await request.formData().catch(() => null);
+  const file = form?.get("file") ?? form?.get("avatar");
+  if (!file || typeof file === "string") {
+    throw new HttpError(400, "Send a PNG, JPEG, or WebP file in the file field.", "bad_avatar");
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > AVATAR_MAX_BYTES) {
+    throw new HttpError(400, "Avatar must be a PNG, JPEG, or WebP image up to 1 MB.", "bad_avatar");
+  }
+  const image = detectImage(bytes);
+  if (!image) throw new HttpError(400, "Avatar must be a PNG, JPEG, or WebP image.", "bad_avatar");
+  const customAvatarUrl = await uploadAvatarObject({
+    config: deps.config,
+    userId: user.id,
+    bytes,
+    image,
+  });
+  const updated = await deps.store.updateProfile(user.id, { customAvatarUrl }, deps.now);
+  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+}
+
+export async function handleAvatarDelete(request: Request, deps: AppDeps): Promise<Response> {
+  const user = await requireUser(request, deps);
+  const updated = await deps.store.updateProfile(user.id, { customAvatarUrl: null }, deps.now);
   return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
 }
 

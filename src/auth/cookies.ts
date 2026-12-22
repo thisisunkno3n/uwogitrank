@@ -1,5 +1,5 @@
 import type { AppConfig } from "@/config";
-import { SESSION_COOKIE, STATE_COOKIE } from "@/auth/tokens";
+import { PENDING_EMAIL_COOKIE, SESSION_COOKIE, STATE_COOKIE } from "@/auth/tokens";
 
 interface CookieOptions {
   maxAge: number;
@@ -36,6 +36,15 @@ export function sessionCookie(config: AppConfig, token: string): string {
 export function stateCookie(config: AppConfig, token: string): string {
   return serializeCookie(STATE_COOKIE, token, {
     maxAge: 10 * 60,
+    httpOnly: true,
+    secure: secureCookie(config),
+    path: config.cookiePath,
+  });
+}
+
+export function pendingEmailCookie(config: AppConfig, token: string): string {
+  return serializeCookie(PENDING_EMAIL_COOKIE, token, {
+    maxAge: 15 * 60,
     httpOnly: true,
     secure: secureCookie(config),
     path: config.cookiePath,
