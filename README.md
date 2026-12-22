@@ -23,6 +23,8 @@ To deploy, import this repository as a new Vercel project. The repository root i
 
 Next.js adds the prefix to `<Link>`, `useRouter`, and `redirect()` on its own. It does not add it to plain `<a href>`, `<img src>`, `fetch`, `window.location`, or Location headers that route handlers build. Those go through `withBasePath` in `src/basePath.ts`. Use it for any new root-relative URL of that kind, and do not use it for router calls, which would double the prefix.
 
+Open every page with `<Link>`, never a plain `<a>`. A plain link reloads the document and throws away everything the browser has loaded. The exceptions are links that leave the app or start GitHub sign-in.
+
 `APP_URL` and `PUBLIC_APP_URL` may be a bare origin or include `/lab/uwogitrank`. A bare origin gets the base path appended. `COOKIE_PATH` defaults to `/lab/uwogitrank`, so the session cookie is never sent to the rest of felixjeong.com.
 
 All paths below are relative to the base path. For example, `/api/health` is served at `/lab/uwogitrank/api/health`.
@@ -107,13 +109,13 @@ Empty and loading states say what is happening. The UI never fills in sample stu
 | POST | `/api/auth/logout` | Clear the session cookie. |
 | POST | `/api/auth/verify/request` | Body `{"email":"you@uwo.ca"}`. |
 | POST | `/api/auth/verify/confirm` | Body `{"email":"you@uwo.ca","code":"123456"}`. |
-| GET | `/api/me` | The signed-in student, including onboarding state. |
+| GET | `/api/me` | The signed-in student, including onboarding state. `endorsed` lists the logins they endorse. |
 | PATCH | `/api/me` | Profile fields. `{ faculty, program }` still works. |
 | POST | `/api/me/onboarding/complete` | Marks onboarding complete after verification and a primary program. This is the only step that puts the student on the leaderboard. If GitHub totals are missing, it tries a short public-data refresh. |
 | POST | `/api/me/avatar` | PNG/JPEG/WebP up to 1 MB. Needs `SUPABASE_SERVICE_ROLE_KEY`. |
 | DELETE | `/api/me/avatar` | Clears `custom_avatar_url`. |
-| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. Filters match primary or secondary. Reads stored scores only. It does not call GitHub. Database failures return 503. |
-| GET | `/api/profiles/{login}` | Public profile JSON. |
+| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. Filters match primary or secondary. Reads stored scores only. It does not call GitHub. Database failures return 503. The response is the same for every visitor, so `endorsedByMe` is always false. Use `endorsed` from `/api/me`. |
+| GET | `/api/profiles/{login}` | Public profile JSON, the same for every visitor. |
 | GET | `/api/users/{login}` | Same public profile JSON. |
 | POST | `/api/profiles/{login}/endorse` | Toggle an endorsement. |
 | POST | `/api/battles` | Two random profiles, excluding the voter. |
@@ -133,11 +135,26 @@ Computer Science is under Science. Software Engineering is under Engineering bec
 
 ## Data
 
-SQL for Supabase Postgres (free tier) lives in [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql). Then run [`supabase/migrations/20261222180000_profile_onboarding.sql`](supabase/migrations/20261222180000_profile_onboarding.sql). The second file is safe to re-run. The app does not apply migrations, and nothing in this repo connects to a remote database.
+SQL for Supabase Postgres (free tier) lives in [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql). Then run [`supabase/migrations/20261222180000_profile_onboarding.sql`](supabase/migrations/20261222180000_profile_onboarding.sql). The second file is safe to re-run. [`supabase/migrations/20261223000000_verified_email_user_index.sql`](supabase/migrations/20261223000000_verified_email_user_index.sql) is an optional index, and the app works the same without it. The app does not apply migrations, and nothing in this repo connects to a remote database.
 
-Row level security is enabled and there are no policies. The anon key cannot read or write these tables. Do not turn row level security off, and do not add a policy for `anon`. The app uses `DATABASE_URL` (the database owner connection), which bypasses row level security. Use the transaction pooler (port 6543). The client disables prepared statements and pipelining, uses one connection, and times out stalled queries so a serverless request cannot hang on a dead pooler socket.
+Row level security is enabled and there are no policies. The anon key cannot read or write these tables. Do not turn row level security off, and do not add a policy for `anon`. The app uses `DATABASE_URL` (the database owner connection), which bypasses row level security. Use the transaction pooler (port 6543). The client disables prepared statements and pipelining, uses at most three connections per function instance, and times out stalled queries so a serverless request cannot hang on a dead pooler socket.
 
 The anon key is not used. `SUPABASE_SERVICE_ROLE_KEY` is optional and server-only: set it with `SUPABASE_URL` to upload profile photos to the public `avatars` bucket. If it is unset, `POST /api/me/avatar` returns 501 and the student can keep a GitHub photo or paste an https URL. Do not put the service role key in git, and do not put it in a `NEXT_PUBLIC_` variable.
+
+## Caching
+
+| What | Where | For how long |
+| --- | --- | --- |
+| Leaderboard and profiles | Vercel CDN | 30 seconds, then up to 5 minutes stale while it refreshes |
+| The full board for each period | Next.js Data Cache, shared by every function instance. Faculty and program filters are cut from it. | 30 seconds |
+| Faculties and program search | Vercel CDN and the browser | A day, and 5 minutes |
+| Leaderboard, profiles, and `/api/me` | Browser memory, until the tab reloads | Drawn at once, and refreshed in the background when older than 30 or 60 seconds |
+
+Finishing onboarding, editing a profile or photo, endorsing, voting, and the nightly job all purge the `uwogitrank-public` tag. That clears the CDN and the Data Cache together, so a new student does not wait for either to expire. Any new write that changes the board must call `deps.publicCache.purge()`. `/api/me`, errors, and everything else that depends on the viewer are `no-store`.
+
+The CDN lifetime is in `Vercel-CDN-Cache-Control`, not `Cache-Control`. felixjeong.com proxies this app from another Vercel project, and a purge here cannot clear a copy held there.
+
+`vercel.json` runs functions in `pdx1` because the Supabase project is in `us-west-2`. If the database moves, move the functions with it.
 
 Tests use an in-memory store. They do not need Postgres, Supabase, GitHub, or a network connection.
 
@@ -174,7 +191,7 @@ npm run typecheck
 npm run build
 ```
 
-`npm test` covers the score formula, ELO, endorsements, snapshot deltas, sign-in, the cron guard, the GitHub response parser, the base path helpers, and the screens and onboarding rules. None of those tests open a network connection. `npm run typecheck` generates the Next.js route types, then runs `tsc`.
+`npm test` covers the score formula, ELO, endorsements, snapshot deltas, sign-in, the cron guard, the GitHub response parser, the base path helpers, cache headers and purges, the browser cache, and the screens and onboarding rules. None of those tests open a network connection. `npm run typecheck` generates the Next.js route types, then runs `tsc`.
 
 ## Local development
 
