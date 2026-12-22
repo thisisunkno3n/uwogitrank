@@ -5,6 +5,8 @@ import type {
   FacultyCatalog,
   LeaderboardResponse,
   MyAccount,
+  ProfilePatchBody,
+  ProgramSearchResponse,
   PublicProfile,
   VerifyRequestResult,
 } from "@/ui/types";
@@ -38,7 +40,7 @@ async function parseBody(response: Response): Promise<unknown> {
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("accept", "application/json");
-  if (init?.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+  if (typeof init?.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
   let response: Response;
   try {
     response = await fetch(withBasePath(path), {
@@ -78,10 +80,32 @@ export function getMe() {
   return requestJson<MyAccount>("/api/me");
 }
 
-export function patchMe(faculty: string, program: string) {
-  return requestJson<MyAccount>("/api/me", {
-    method: "PATCH",
-    body: JSON.stringify({ faculty, program }),
+export function updateMe(patch: ProfilePatchBody) {
+  return requestJson<MyAccount>("/api/me", { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+export function completeOnboarding() {
+  return requestJson<MyAccount>("/api/me/onboarding/complete", { method: "POST" });
+}
+
+export function uploadAvatar(file: Blob) {
+  const form = new FormData();
+  form.set("file", file, "avatar");
+  return requestJson<MyAccount>("/api/me/avatar", { method: "POST", body: form });
+}
+
+export function resetAvatar() {
+  return requestJson<MyAccount>("/api/me/avatar", { method: "DELETE" });
+}
+
+export function searchPrograms(query: string, signal?: AbortSignal) {
+  return requestJson<ProgramSearchResponse>(`/api/programs/search?q=${encodeURIComponent(query)}`, { signal });
+}
+
+export function startOnboarding(email: string) {
+  return requestJson<{ ok: true; email: string }>("/api/onboarding/email", {
+    method: "POST",
+    body: JSON.stringify({ email }),
   });
 }
 

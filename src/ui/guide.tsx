@@ -1,10 +1,13 @@
+import type { ReactNode } from "react";
 import { withBasePath } from "@/basePath";
 import type { EmptyKind, Standing } from "@/ui/board";
-import { formatNum } from "@/ui/format";
+import { formatNum, plural } from "@/ui/format";
+import { ArrowIcon, CommitIcon, HeartIcon, MergeIcon, StarIcon, SwordsIcon } from "@/ui/icons";
 import { scoreLines, type ScoreLine } from "@/ui/scoring";
 import type { ScoreBreakdown as Breakdown } from "@/ui/types";
 
 export const SIGN_IN_HREF = withBasePath("/api/auth/github");
+export const CONNECT_HREF = withBasePath("/api/auth/github?next=/join");
 
 const ZERO: Breakdown = {
   stars: 0,
@@ -17,41 +20,31 @@ const ZERO: Breakdown = {
 };
 
 export const COLUMN_HELP = {
-  rank: "Position on this board. Ties go to the higher elo, then the GitHub handle.",
-  student: "Verified Western student. Open a name for the full profile.",
-  program: "Faculty program the student picked.",
-  score: "Total points. Open how scores work for the formula.",
+  rank: "Position on this board. Ties go to the higher ELO, then the GitHub handle.",
+  student: "Verified Western student. Open a row for the full profile.",
+  program: "The program the student picked.",
+  score: "Total points. See How scores work for the formula.",
   endorse: "Endorsements from other verified students. Each one is worth 3 points.",
   elo: "Head to head rating. Everyone starts at 1200.",
   share: "Copy a link to the profile.",
 } as const;
 
-export function SignInLink({ children = "sign in with github" }: { children?: string }) {
-  return (
-    <a className="cta" href={SIGN_IN_HREF}>
-      {children}
-    </a>
-  );
-}
+export const SCORE_ICONS: Record<ScoreLine["id"], (props: { size?: number }) => ReactNode> = {
+  stars: StarIcon,
+  mergedPrs: MergeIcon,
+  commits: CommitIcon,
+  endorsements: HeartIcon,
+  elo: SwordsIcon,
+};
 
 export function StandingCallout({ standing }: { standing: Standing | null }) {
-  if (!standing || standing.kind === "loading") return null;
-  if (standing.kind === "signedOut") {
-    return (
-      <div className="callout" data-kind="signed-out">
-        <p>Get on the board: sign in with GitHub, then verify your @uwo.ca email.</p>
-        <SignInLink />
-      </div>
-    );
-  }
+  if (!standing || standing.kind === "loading" || standing.kind === "signedOut") return null;
   if (standing.kind === "unverified") {
     return (
       <div className="callout" data-kind="unverified">
-        <p>
-          Signed in as {standing.login}. Verify your @uwo.ca email to appear on the board.
-        </p>
-        <a className="cta" href={withBasePath("/signed-in")}>
-          verify on me
+        <p>Verify your @uwo.ca email to appear on the leaderboard.</p>
+        <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
+          Finish setup
         </a>
       </div>
     );
@@ -60,44 +53,60 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
     return (
       <div className="callout" data-kind="outside">
         <p>{standing.filtered ? "You are not in this view." : "You do not appear on this board yet."}</p>
-        {standing.filtered ? <a href={withBasePath("/")}>show everyone</a> : <a href={withBasePath("/signed-in")}>check me</a>}
+        <a className="btn btn-ghost btn-sm" href={withBasePath(standing.filtered ? "/leaderboard" : "/signed-in")}>
+          {standing.filtered ? "Show everyone" : "Check your account"}
+        </a>
       </div>
     );
   }
   return (
     <div className="callout" data-kind="ranked">
       <p className="standing">
-        <span className="cap">your rank</span>
         <span className="rank-big">#{standing.rank}</span>
         <span>
-          of {standing.total} {standing.total === 1 ? "student" : "students"}, score {formatNum(standing.score)}
+          Your rank of {plural(standing.total, "student")}, with {formatNum(standing.score)} points
         </span>
       </p>
-      <a href={withBasePath("/signed-in")}>see your breakdown</a>
+      <a className="btn btn-ghost btn-sm" href={withBasePath(`/u/${standing.login}`)}>
+        See your breakdown
+        <ArrowIcon size={16} className="btn-arrow" />
+      </a>
     </div>
   );
 }
 
-export function ScoreGuide({ open = false }: { open?: boolean }) {
+export function ScoreGuide() {
   return (
-    <details className="guide" open={open}>
-      <summary>how scores work</summary>
-      <p>Every point comes from public GitHub work and other students. The score adds these up:</p>
-      <dl className="rules">
-        {scoreLines(ZERO).map((line) => (
-          <div key={line.id}>
-            <dt>{line.label}</dt>
-            <dd>
-              <span className="num">{line.rule}</span> {line.explain}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <p>
-        7 days, 30 days, and 1 year count only new stars, merged PRs, and commits since a nightly snapshot.
-        Endorsements and elo count in full in every period. GitHub numbers refresh once a night.
-      </p>
-    </details>
+    <>
+      <ul className="rules">
+        {scoreLines(ZERO).map((line) => {
+          const Icon = SCORE_ICONS[line.id];
+          return (
+            <li key={line.id} className="rule-row">
+              <span className="rule-icon">
+                <Icon size={20} />
+              </span>
+              <span>
+                <strong>{line.label}</strong>
+                <span className="rule-why">{line.explain}</span>
+              </span>
+              <span className="rule-math">{line.rule}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="prose">
+        <h2>Time periods</h2>
+        <p>
+          7 days, 30 days, and 1 year count only new stars, merged PRs, and commits since a nightly snapshot.
+          Endorsements and ELO count in full in every period.
+        </p>
+        <h2>When scores update</h2>
+        <p>GitHub numbers refresh once a night. Endorsements count as soon as someone gives one.</p>
+        <h2>Who is ranked</h2>
+        <p>Only students with a verified @uwo.ca email. Private repositories never count.</p>
+      </div>
+    </>
   );
 }
 
@@ -105,53 +114,56 @@ export function EmptyState({ kind, query }: { kind: EmptyKind; query: string }) 
   if (kind === "none") return null;
   if (kind === "search") {
     return (
-      <p className="note empty" role="status">
-        No student matches &ldquo;{query.trim()}&rdquo;.
-      </p>
+      <div className="card empty" role="status">
+        <h2>No student matches &ldquo;{query.trim()}&rdquo;.</h2>
+        <p>Search by name, alias, or GitHub handle.</p>
+      </div>
     );
   }
   if (kind === "filters") {
     return (
-      <p className="note empty" role="status">
-        No students match these filters. <a href={withBasePath("/")}>show everyone</a>
-      </p>
+      <div className="card empty" role="status">
+        <h2>No students match these filters.</h2>
+        <a className="btn btn-ghost btn-sm" href={withBasePath("/leaderboard")}>
+          Show everyone
+        </a>
+      </div>
     );
   }
   return (
-    <p className="note empty" role="status">
-      Nobody is on the board yet. Verified Western students show up here as soon as they join. Their GitHub
-      numbers fill in after the nightly refresh.
-    </p>
+    <div className="card empty" role="status">
+      <h2>Nobody is on the board yet.</h2>
+      <p>Verified students show up here as soon as they join. GitHub numbers fill in after the nightly refresh.</p>
+      <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
+        Be the first
+      </a>
+    </div>
   );
 }
 
 export function ScoreBreakdown({ breakdown, score }: { breakdown: Breakdown; score: number }) {
-  const lines: ScoreLine[] = scoreLines(breakdown);
   return (
     <table className="breakdown">
-      <caption className="sr">score breakdown</caption>
+      <caption className="sr">Score breakdown</caption>
       <thead>
         <tr>
-          <th scope="col">part</th>
+          <th scope="col">Part</th>
           <th scope="col" className="num">
-            count
+            Count
           </th>
-          <th scope="col" className="rule">
-            rule
+          <th scope="col" className="num rule">
+            Rule
           </th>
           <th scope="col" className="num">
-            points
+            Points
           </th>
         </tr>
       </thead>
       <tbody>
-        {lines.map((line) => (
+        {scoreLines(breakdown).map((line) => (
           <tr key={line.id}>
-            <th scope="row">
-              <span className="part">{line.label}</span>
-              <span className="why">{line.explain}</span>
-            </th>
-            <td className="num">{formatNum(line.count)}</td>
+            <th scope="row">{line.label}</th>
+            <td className="num">{line.id === "elo" ? line.count : formatNum(line.count)}</td>
             <td className="num rule">{line.rule}</td>
             <td className="num">{formatNum(line.points)}</td>
           </tr>
@@ -159,10 +171,10 @@ export function ScoreBreakdown({ breakdown, score }: { breakdown: Breakdown; sco
       </tbody>
       <tfoot>
         <tr>
-          <th scope="row">score</th>
+          <th scope="row">Score</th>
           <td />
           <td className="rule" />
-          <td className="num total">{formatNum(score)}</td>
+          <td className="num">{formatNum(score)}</td>
         </tr>
       </tfoot>
     </table>

@@ -121,3 +121,29 @@ export interface VerifyRequestResult {
   reason: string;
   devSink?: true;
 }
+
+export interface ProgramMatch {
+  id: string;
+  label: string;
+  facultySlug: string;
+  facultyName: string;
+  secondaryFacultySlug?: string;
+  secondaryFacultyName?: string;
+  isDualDegree: boolean;
+}
+
+export interface ProgramSearchResponse {
+  query: string;
+  matches: ProgramMatch[];
+}
+
+export interface ProfilePatchBody {
+  programId?: string;
+  fullName?: string;
+  alias?: string;
+  displayPreference?: "name" | "alias";
+  xUrl?: string;
+  linkedinUrl?: string;
+  websiteUrl?: string;
+  customAvatarUrl?: string;
+}

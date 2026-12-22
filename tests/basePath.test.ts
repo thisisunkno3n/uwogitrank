@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config";
@@ -23,7 +23,7 @@ describe("base path", () => {
     expect(withBasePath("/signed-in?error=email_taken")).toBe("/lab/uwogitrank/signed-in?error=email_taken");
     expect(withBasePath("/?period=7d")).toBe("/lab/uwogitrank?period=7d");
     expect(withBasePath(boardHref({ period: "30d", faculty: "science", program: "" }))).toBe(
-      "/lab/uwogitrank?period=30d&faculty=science",
+      "/lab/uwogitrank/leaderboard?period=30d&faculty=science",
     );
     expect(withBasePath("/lab/uwogitrank")).toBe("/lab/uwogitrank");
     expect(withBasePath("/lab/uwogitrank/u/octocat")).toBe("/lab/uwogitrank/u/octocat");
@@ -38,8 +38,27 @@ describe("base path", () => {
   });
 
   it("keeps router hrefs unprefixed so Next.js adds the base path itself", () => {
-    expect(boardHref({ period: "all", faculty: "", program: "" })).toBe("/");
-    expect(boardHref({ period: "7d", faculty: "", program: "" })).toBe("/?period=7d");
+    expect(boardHref({ period: "all", faculty: "", program: "" })).toBe("/leaderboard");
+    expect(boardHref({ period: "7d", faculty: "", program: "" })).toBe("/leaderboard?period=7d");
+  });
+
+  it("sends old filtered links from / to the leaderboard", async () => {
+    const redirects = (await nextConfig.redirects?.()) ?? [];
+    expect(redirects.map((rule) => [rule.source, rule.has?.[0]?.key, rule.destination, rule.permanent])).toEqual([
+      ["/", "period", "/leaderboard", false],
+      ["/", "faculty", "/leaderboard", false],
+      ["/", "program", "/leaderboard", false],
+    ]);
+  });
+
+  it("never leaves a root-relative URL outside withBasePath in the UI", async () => {
+    const dir = path.join(process.cwd(), "src/ui");
+    for (const name of await readdir(dir)) {
+      const source = await readFile(path.join(dir, name), "utf8");
+      expect(source, name).not.toMatch(/(?:href|src)=(?:"\/|\{"\/|\{`\/)/);
+      expect(source, name).not.toMatch(/fetch\((?:"|`)\//);
+      expect(source, name).not.toMatch(/location\.(?:assign|replace)\((?:"|`)\/|location\.href = (?:"|`)\//);
+    }
   });
 
   it("adds the base path to a bare origin and keeps a full app URL", () => {

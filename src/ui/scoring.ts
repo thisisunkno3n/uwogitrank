@@ -26,7 +26,7 @@ export function scoreLines(breakdown: ScoreBreakdown): ScoreLine[] {
   return [
     {
       id: "stars",
-      label: "stars",
+      label: "Stars",
       count: breakdown.stars,
       rule: `× ${STAR_WEIGHT}`,
       points: round(breakdown.stars * STAR_WEIGHT),
@@ -34,7 +34,7 @@ export function scoreLines(breakdown: ScoreBreakdown): ScoreLine[] {
     },
     {
       id: "mergedPrs",
-      label: "merged prs",
+      label: "Merged PRs",
       count: breakdown.mergedPrs,
       rule: `× ${MERGED_PR_WEIGHT}`,
       points: round(breakdown.mergedPrs * MERGED_PR_WEIGHT),
@@ -42,7 +42,7 @@ export function scoreLines(breakdown: ScoreBreakdown): ScoreLine[] {
     },
     {
       id: "commits",
-      label: "commits",
+      label: "Commits",
       count: breakdown.commits,
       rule: `× ${COMMIT_WEIGHT}`,
       points: round(breakdown.commits * COMMIT_WEIGHT),
@@ -50,7 +50,7 @@ export function scoreLines(breakdown: ScoreBreakdown): ScoreLine[] {
     },
     {
       id: "endorsements",
-      label: "endorsements",
+      label: "Endorsements",
       count: breakdown.endorsements,
       rule: `× ${ENDORSEMENT_WEIGHT}`,
       points: round(breakdown.endorsements * ENDORSEMENT_WEIGHT),
@@ -58,9 +58,9 @@ export function scoreLines(breakdown: ScoreBreakdown): ScoreLine[] {
     },
     {
       id: "elo",
-      label: "elo",
+      label: "ELO",
       count: breakdown.elo,
-      rule: `(elo - ${ELO_BASE}) × ${ELO_WEIGHT}`,
+      rule: `(ELO - ${ELO_BASE}) × ${ELO_WEIGHT}`,
       points: round((breakdown.elo - ELO_BASE) * ELO_WEIGHT),
       explain: `Head to head rating. Everyone starts at ${ELO_BASE}, which adds 0 points.`,
     },
