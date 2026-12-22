@@ -1,0 +1,94 @@
+export interface ContributorJson {
+  login: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  githubUrl: string;
+}
+
+export interface NamedSlug {
+  slug: string;
+  name: string;
+}
+
+export interface ScoreBreakdown {
+  stars: number;
+  mergedPrs: number;
+  commits: number;
+  endorsements: number;
+  elo: number;
+  baselineOn: string | null;
+  windowStart: string | null;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  contributor: ContributorJson;
+  faculty: NamedSlug | null;
+  program: NamedSlug | null;
+  endorse: { count: number; endorsedByMe: boolean };
+  elo: number;
+  score: number;
+  share: { path: string; url: string };
+  breakdown: ScoreBreakdown;
+}
+
+export interface LeaderboardResponse {
+  period: string;
+  faculty: string | null;
+  program: string | null;
+  generatedAt: string;
+  rows: LeaderboardRow[];
+}
+
+export interface ProfileStats {
+  stars: number;
+  mergedPrs: number;
+  commits: number;
+  starsCapped: boolean;
+  mergedPrsCapped: boolean;
+  commitsCapped: boolean;
+  fetchedAt: string | null;
+}
+
+export interface PublicProfile extends LeaderboardRow {
+  stats: ProfileStats;
+}
+
+export interface FacultyInfo {
+  slug: string;
+  name: string;
+  programs: NamedSlug[];
+}
+
+export interface FacultyCatalog {
+  note: string;
+  faculties: FacultyInfo[];
+}
+
+export interface MyAccount {
+  login: string;
+  displayName: string | null;
+  githubUrl: string;
+  verified: boolean;
+  email: string | null;
+  faculty: string | null;
+  facultySlug: string | null;
+  program: string | null;
+  programSlug: string | null;
+  elo: number;
+  score: number;
+  refreshError: string | null;
+}
+
+export interface EndorseResult {
+  endorsed: boolean;
+  count: number;
+  score: number;
+}
+
+export interface VerifyRequestResult {
+  ok: true;
+  delivered: boolean;
+  reason: string;
+  devSink?: true;
+}

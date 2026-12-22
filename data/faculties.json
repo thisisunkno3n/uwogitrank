@@ -1,0 +1,115 @@
+{
+  "note": "Starter list, not Western's full program catalog. Edit this file to add a program. Computer Science is under Science. Every faculty includes Other.",
+  "faculties": [
+    {
+      "slug": "arts-and-humanities",
+      "name": "Arts and Humanities",
+      "programs": [
+        { "slug": "english", "name": "English" },
+        { "slug": "history", "name": "History" },
+        { "slug": "philosophy", "name": "Philosophy" },
+        { "slug": "visual-arts", "name": "Visual Arts" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "education",
+      "name": "Education",
+      "programs": [
+        { "slug": "education", "name": "Education" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "engineering",
+      "name": "Engineering",
+      "programs": [
+        { "slug": "chemical-engineering", "name": "Chemical Engineering" },
+        { "slug": "civil-engineering", "name": "Civil Engineering" },
+        { "slug": "electrical-engineering", "name": "Electrical Engineering" },
+        { "slug": "mechanical-engineering", "name": "Mechanical Engineering" },
+        { "slug": "mechatronic-systems-engineering", "name": "Mechatronic Systems Engineering" },
+        { "slug": "software-engineering", "name": "Software Engineering" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "health-sciences",
+      "name": "Health Sciences",
+      "programs": [
+        { "slug": "health-studies", "name": "Health Studies" },
+        { "slug": "kinesiology", "name": "Kinesiology" },
+        { "slug": "nursing", "name": "Nursing" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "information-and-media-studies",
+      "name": "Information and Media Studies",
+      "programs": [
+        {
+          "slug": "media-information-and-technoculture",
+          "name": "Media, Information, and Technoculture"
+        },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "ivey",
+      "name": "Ivey Business School",
+      "programs": [
+        { "slug": "hba", "name": "HBA" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "law",
+      "name": "Law",
+      "programs": [
+        { "slug": "law", "name": "Law" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "music",
+      "name": "Music",
+      "programs": [
+        { "slug": "music", "name": "Music" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "schulich",
+      "name": "Schulich School of Medicine and Dentistry",
+      "programs": [
+        { "slug": "medicine", "name": "Medicine" },
+        { "slug": "dentistry", "name": "Dentistry" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "science",
+      "name": "Science",
+      "programs": [
+        { "slug": "computer-science", "name": "Computer Science" },
+        { "slug": "biology", "name": "Biology" },
+        { "slug": "chemistry", "name": "Chemistry" },
+        { "slug": "data-science", "name": "Data Science" },
+        { "slug": "mathematics", "name": "Mathematics" },
+        { "slug": "physics", "name": "Physics" },
+        { "slug": "other", "name": "Other" }
+      ]
+    },
+    {
+      "slug": "social-science",
+      "name": "Social Science",
+      "programs": [
+        { "slug": "economics", "name": "Economics" },
+        { "slug": "political-science", "name": "Political Science" },
+        { "slug": "psychology", "name": "Psychology" },
+        { "slug": "sociology", "name": "Sociology" },
+        { "slug": "other", "name": "Other" }
+      ]
+    }
+  ]
+}
