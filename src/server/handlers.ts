@@ -14,7 +14,8 @@ import {
   STATE_COOKIE,
 } from "@/auth/tokens";
 import { hashesMatch } from "@/domain/codes";
-import { HttpError, json, readJson } from "@/domain/http";
+import { utcDate } from "@/domain/dates";
+import { HttpError, json, publicJson, readJson } from "@/domain/http";
 import { isGitHubLogin } from "@/domain/login";
 import { catalogNote, listFaculties } from "@/domain/faculties";
 import { isPubliclyListed, safeInternalPath } from "@/domain/profile";
@@ -23,6 +24,7 @@ import { resetSql } from "@/db/createStore";
 import { withTimeout } from "@/db/timeout";
 import { refreshOneUser } from "@/jobs/refresh";
 import type { AppDeps } from "@/server/deps";
+import { PUBLIC_TAG } from "@/server/publicCache";
 import { AVATAR_MAX_BYTES, detectImage, uploadAvatarObject } from "@/storage/avatars";
 import {
   buildLeaderboard,
@@ -41,6 +43,9 @@ import {
 
 const LEADERBOARD_TIMEOUT_MS = 8_000;
 const ONBOARDING_REFRESH_BUDGET_MS = 7_000;
+const PUBLIC_CACHE = { cdnSeconds: 30, staleSeconds: 300, tag: PUBLIC_TAG };
+/** The catalog ships with the code, and a deployment starts with an empty CDN cache. */
+const CATALOG_CACHE = { cdnSeconds: 86_400, staleSeconds: 86_400, browserSeconds: 300 };
 
 function redirect(location: string, cookies: string[] = []): Response {
   const headers = new Headers();
@@ -57,12 +62,11 @@ function viewerId(request: Request, config: AppConfig, now: Date): string | null
   return readSession(token, config.sessionSecret, now.getTime())?.uid ?? null;
 }
 
-async function requireUser(request: Request, deps: AppDeps) {
+/** The session is signed, so this needs no query. Actions reject an id whose user is gone. */
+function requireViewer(request: Request, deps: AppDeps): string {
   const id = viewerId(request, deps.config, deps.now);
   if (!id) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  const user = await deps.store.getUserById(id);
-  if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
-  return user;
+  return id;
 }
 
 export function handleHealth(now = new Date()): Response {
@@ -70,15 +74,12 @@ export function handleHealth(now = new Date()): Response {
 }
 
 export function handleFaculties(): Response {
-  return json(200, {
-    note: catalogNote(),
-    faculties: listFaculties(),
-  });
+  return publicJson({ note: catalogNote(), faculties: listFaculties() }, CATALOG_CACHE);
 }
 
 export function handleProgramSearch(request: Request): Response {
   const query = new URL(request.url).searchParams.get("q") ?? "";
-  return json(200, { query, matches: searchPrograms(query) });
+  return publicJson({ query, matches: searchPrograms(query) }, CATALOG_CACHE);
 }
 
 function joinErrorRedirect(code: string, cookies: string[] = []): Response {
@@ -166,6 +167,8 @@ export async function handleGitHubCallback(
           }
         }
       }
+      // Signing in copies the current GitHub name and photo.
+      if (isPubliclyListed(user)) deps.publicCache.purge();
       const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
       const destination = isPubliclyListed(user) ? nextPath : "/join";
       return redirect(withBasePath(destination), [session, ...clearCookies]);
@@ -189,14 +192,14 @@ export function handleLogout(config: AppConfig): Response {
 }
 
 export async function handleVerifyRequest(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
+  const userId = requireViewer(request, deps);
   const body = (await readJson(request)) as { email?: unknown };
   if (!body || typeof body !== "object" || typeof body.email !== "string") {
     throw new HttpError(400, "Send {\"email\":\"you@uwo.ca\"}.", "bad_json");
   }
   const result = await requestVerificationCode({
     store: deps.store,
-    userId: user.id,
+    userId,
     rawEmail: body.email,
     now: deps.now,
     codePepper: deps.config.codePepper,
@@ -208,7 +211,7 @@ export async function handleVerifyRequest(request: Request, deps: AppDeps): Prom
 }
 
 export async function handleVerifyConfirm(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
+  const userId = requireViewer(request, deps);
   const body = (await readJson(request)) as { email?: unknown; code?: unknown };
   if (!body || typeof body !== "object" || typeof body.email !== "string" || typeof body.code !== "string") {
     throw new HttpError(400, "Send {\"email\":\"you@uwo.ca\",\"code\":\"123456\"}.", "bad_json");
@@ -217,7 +220,7 @@ export async function handleVerifyConfirm(request: Request, deps: AppDeps): Prom
     200,
     await confirmVerificationCode({
       store: deps.store,
-      userId: user.id,
+      userId,
       rawEmail: body.email,
       code: body.code,
       now: deps.now,
@@ -227,18 +230,19 @@ export async function handleVerifyConfirm(request: Request, deps: AppDeps): Prom
 }
 
 export async function handleMe(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
-  return json(200, await myAccount(deps.store, user, deps.config.publicAppUrl, deps.now));
+  const userId = requireViewer(request, deps);
+  return json(200, await myAccount(deps.store, userId));
 }
 
 export async function handleUpdateMe(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
+  const userId = requireViewer(request, deps);
   const body = (await readJson(request)) as Record<string, unknown>;
   if (!body || typeof body !== "object") {
     throw new HttpError(400, "Send a JSON profile object.", "bad_json");
   }
-  const updated = await updateMyProfile(deps.store, user.id, body, deps.now);
-  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+  await updateMyProfile(deps.store, userId, body, deps.now);
+  deps.publicCache.purge();
+  return json(200, await myAccount(deps.store, userId));
 }
 
 export async function handleOnboardingEmail(request: Request, deps: AppDeps): Promise<Response> {
@@ -255,8 +259,8 @@ export async function handleOnboardingEmail(request: Request, deps: AppDeps): Pr
 }
 
 export async function handleOnboardingComplete(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
-  const updated = await completeOnboarding(deps.store, user.id, deps.now);
+  const userId = requireViewer(request, deps);
+  const updated = await completeOnboarding(deps.store, userId, deps.now);
   if (deps.github) {
     const stats = await deps.store.getGithubStats(updated.id);
     if (!stats?.hasSuccessfulFetch) {
@@ -270,12 +274,13 @@ export async function handleOnboardingComplete(request: Request, deps: AppDeps):
       }
     }
   }
-  const fresh = (await deps.store.getUserById(updated.id)) ?? updated;
-  return json(200, await myAccount(deps.store, fresh, deps.config.publicAppUrl, deps.now));
+  deps.publicCache.purge();
+  return json(200, await myAccount(deps.store, userId));
 }
 
 export async function handleAvatarUpload(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
+  const userId = requireViewer(request, deps);
+  if (!(await deps.store.getUserById(userId))) throw new HttpError(401, "Sign in required.", "unauthenticated");
   const form = await request.formData().catch(() => null);
   const file = form?.get("file") ?? form?.get("avatar");
   if (!file || typeof file === "string") {
@@ -289,20 +294,23 @@ export async function handleAvatarUpload(request: Request, deps: AppDeps): Promi
   if (!image) throw new HttpError(400, "Avatar must be a PNG, JPEG, or WebP image.", "bad_avatar");
   const customAvatarUrl = await uploadAvatarObject({
     config: deps.config,
-    userId: user.id,
+    userId,
     bytes,
     image,
   });
-  const updated = await deps.store.updateProfile(user.id, { customAvatarUrl }, deps.now);
-  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+  await deps.store.updateProfile(userId, { customAvatarUrl }, deps.now);
+  deps.publicCache.purge();
+  return json(200, await myAccount(deps.store, userId));
 }
 
 export async function handleAvatarDelete(request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
-  const updated = await deps.store.updateProfile(user.id, { customAvatarUrl: null }, deps.now);
-  return json(200, await myAccount(deps.store, updated, deps.config.publicAppUrl, deps.now));
+  const userId = requireViewer(request, deps);
+  await deps.store.updateProfile(userId, { customAvatarUrl: null }, deps.now);
+  deps.publicCache.purge();
+  return json(200, await myAccount(deps.store, userId));
 }
 
+/** The same for every visitor. `/api/me` lists who the viewer endorsed. */
 export async function handleLeaderboard(request: Request, deps: AppDeps): Promise<Response> {
   const url = new URL(request.url);
   const board = await withTimeout(
@@ -311,46 +319,49 @@ export async function handleLeaderboard(request: Request, deps: AppDeps): Promis
       periodRaw: url.searchParams.get("period"),
       facultyRaw: url.searchParams.get("faculty"),
       programRaw: url.searchParams.get("program"),
-      viewerId: viewerId(request, deps.config, deps.now),
       publicAppUrl: deps.config.publicAppUrl,
       now: deps.now,
+      loadBoard: (period, read) => deps.publicCache.board([period, utcDate(deps.now), deps.config.publicAppUrl], read),
     }),
     LEADERBOARD_TIMEOUT_MS,
     resetSql,
   );
-  return json(200, board);
+  return publicJson(board, PUBLIC_CACHE);
 }
 
-export async function handleProfile(login: string, request: Request, deps: AppDeps): Promise<Response> {
+export async function handleProfile(login: string, deps: AppDeps): Promise<Response> {
   if (!isGitHubLogin(login)) throw new HttpError(400, "That GitHub login is not valid.", "bad_login");
   const profile = await getPublicProfile({
     store: deps.store,
     login,
-    viewerId: viewerId(request, deps.config, deps.now),
+    viewerId: null,
     publicAppUrl: deps.config.publicAppUrl,
     now: deps.now,
   });
-  return json(200, profile);
+  return publicJson(profile, PUBLIC_CACHE);
 }
 
 export async function handleEndorse(login: string, request: Request, deps: AppDeps): Promise<Response> {
   if (!isGitHubLogin(login)) throw new HttpError(400, "That GitHub login is not valid.", "bad_login");
-  const user = await requireUser(request, deps);
-  const result = await toggleEndorsementForLogin(deps.store, user.id, login, deps.now, deps.config.publicAppUrl);
+  const userId = requireViewer(request, deps);
+  const result = await toggleEndorsementForLogin(deps.store, userId, login, deps.now, deps.config.publicAppUrl);
+  deps.publicCache.purge();
   return json(200, result);
 }
 
 export async function handleOpenBattle(request: Request, deps: AppDeps, rng: () => number = Math.random): Promise<Response> {
-  const user = await requireUser(request, deps);
-  const battle = await openBattle(deps.store, user.id, rng, deps.now, deps.config.publicAppUrl);
+  const userId = requireViewer(request, deps);
+  const battle = await openBattle(deps.store, userId, rng, deps.now, deps.config.publicAppUrl);
   return json(200, battle);
 }
 
 export async function handleGetBattle(id: string, deps: AppDeps): Promise<Response> {
   const battle = await deps.store.getBattle(id);
   if (!battle) throw new HttpError(404, "Battle not found.", "not_found");
-  const left = await deps.store.getUserById(battle.leftUserId);
-  const right = await deps.store.getUserById(battle.rightUserId);
+  const [left, right] = await Promise.all([
+    deps.store.getUserById(battle.leftUserId),
+    deps.store.getUserById(battle.rightUserId),
+  ]);
   if (!isPubliclyListed(left) || !isPubliclyListed(right)) throw new HttpError(404, "Battle not found.", "not_found");
   return json(200, {
     battleId: battle.id,
@@ -360,19 +371,20 @@ export async function handleGetBattle(id: string, deps: AppDeps): Promise<Respon
 }
 
 export async function handleVote(id: string, request: Request, deps: AppDeps): Promise<Response> {
-  const user = await requireUser(request, deps);
+  const userId = requireViewer(request, deps);
   const body = (await readJson(request)) as { winnerId?: unknown; winnerLogin?: unknown };
   const winnerId = typeof body?.winnerId === "string" ? body.winnerId : undefined;
   const winnerLogin = typeof body?.winnerLogin === "string" ? body.winnerLogin : undefined;
   const result = await castVote({
     store: deps.store,
-    voterId: user.id,
+    voterId: userId,
     battleId: id,
     winnerId,
     winnerLogin,
     now: deps.now,
     publicAppUrl: deps.config.publicAppUrl,
   });
+  deps.publicCache.purge();
   return json(200, result);
 }
 

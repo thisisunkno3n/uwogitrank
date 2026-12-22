@@ -1,4 +1,4 @@
-import { withBasePath } from "@/basePath";
+import Link from "next/link";
 import { Avatar } from "@/ui/Avatar";
 import { sameLogin } from "@/ui/board";
 import { EndorseButton } from "@/ui/EndorseButton";
@@ -31,12 +31,12 @@ export function Podium({
         return (
           <li key={login} className="spot" data-place={place} aria-current={mine ? "true" : undefined}>
             <span className="sr">Rank {place}</span>
-            <a className="spot-who" href={withBasePath(row.share.path)}>
+            <Link className="spot-who" href={row.share.path}>
               <span className="ring">
                 <Avatar contributor={row.contributor} size={place === 1 ? 84 : 66} />
               </span>
               <span className="spot-name">{name}</span>
-            </a>
+            </Link>
             <span className="spot-handle">
               @{login}
               {mine ? <span className="you">You</span> : null}

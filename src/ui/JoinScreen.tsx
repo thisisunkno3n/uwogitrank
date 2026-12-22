@@ -1,10 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useSearchParams } from "next/navigation";
-import { withBasePath } from "@/basePath";
 import { AnimatedCheck } from "@/ui/AnimatedCheck";
-import { ApiError, completeOnboarding, confirmCode, getLeaderboard, getMe, requestCode, startOnboarding } from "@/ui/api";
+import { ApiError, completeOnboarding, confirmCode, getMe, requestCode, startOnboarding } from "@/ui/api";
 import { Avatar } from "@/ui/Avatar";
 import { findRow, type Viewer } from "@/ui/board";
 import { CodeInput } from "@/ui/CodeInput";
@@ -29,6 +29,7 @@ import { Notice } from "@/ui/Notice";
 import { ProfileFields, useProfileForm } from "@/ui/ProfileFields";
 import type { ProfileValues } from "@/ui/profileForm";
 import { ProgressRail } from "@/ui/ProgressRail";
+import { useBoard } from "@/ui/publicData";
 import type { MyAccount } from "@/ui/types";
 import { publishViewer, useViewer } from "@/ui/viewer";
 
@@ -285,21 +286,9 @@ function ProfileStep({
 }
 
 function Finished({ me }: { me: MyAccount }) {
-  const [rank, setRank] = useState<{ rank: number; total: number } | null>(null);
-  useEffect(() => {
-    let cancel = false;
-    getLeaderboard("all", null, null)
-      .then((board) => {
-        const row = findRow(board.rows, me.login);
-        if (!cancel && row) setRank({ rank: row.rank, total: board.rows.length });
-      })
-      .catch(() => {
-        /* Rank is extra. The student is on the board either way. */
-      });
-    return () => {
-      cancel = true;
-    };
-  }, [me.login]);
+  const { data: board } = useBoard("all");
+  const row = findRow(board?.rows ?? [], me.login);
+  const rank = row && board ? { rank: row.rank, total: board.rows.length } : null;
 
   return (
     <div className="finished">
@@ -314,13 +303,13 @@ function Finished({ me }: { me: MyAccount }) {
       </p>
       <p className="field-hint">You are on the leaderboard. GitHub numbers fill in now or on the nightly refresh.</p>
       <div className="finished-acts">
-        <a className="btn btn-primary btn-block" href={withBasePath("/leaderboard")}>
+        <Link className="btn btn-primary btn-block" href="/leaderboard">
           <TrophyIcon />
           View Leaderboard
-        </a>
-        <a className="btn btn-ghost btn-block" href={withBasePath(`/u/${me.login}`)}>
+        </Link>
+        <Link className="btn btn-ghost btn-block" href={`/u/${me.login}`}>
           View My Profile
-        </a>
+        </Link>
       </div>
     </div>
   );

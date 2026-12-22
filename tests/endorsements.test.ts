@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@/domain/http";
 import { MemoryStore } from "@/db/memory";
-import { buildLeaderboard, toggleEndorsementForLogin } from "@/server/actions";
+import { buildLeaderboard, myAccount, toggleEndorsementForLogin } from "@/server/actions";
 import { addStudent, NOW, saveSnapshot, saveStats } from "./helpers";
 
 describe("endorsements", () => {
@@ -48,7 +48,6 @@ describe("endorsements", () => {
       periodRaw: "7d",
       facultyRaw: null,
       programRaw: null,
-      viewerId: ada.id,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -57,13 +56,14 @@ describe("endorsements", () => {
       periodRaw: "all",
       facultyRaw: null,
       programRaw: null,
-      viewerId: ada.id,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
     const weekly = week.rows.find((row) => row.contributor.login === "grace");
     const lifetime = all.rows.find((row) => row.contributor.login === "grace");
-    expect(weekly?.endorse).toEqual({ count: 1, endorsedByMe: true });
+    expect(weekly?.endorse).toEqual({ count: 1, endorsedByMe: false });
+    expect((await myAccount(store, ada.id)).endorsed).toEqual(["grace"]);
+    expect((await myAccount(store, grace.id)).endorsed).toEqual([]);
     expect(weekly?.score).toBe(3);
     expect(lifetime?.score).toBe(103);
     expect(weekly?.breakdown.endorsements).toBe(lifetime?.breakdown.endorsements);

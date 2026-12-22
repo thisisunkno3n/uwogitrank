@@ -21,6 +21,7 @@ function makeRow(rank: number, login: string, displayName: string | null, score:
     score,
     share: { path: `/u/${login}`, url: `https://felixjeong.com/lab/uwogitrank/u/${login}` },
     breakdown: { stars: 0, mergedPrs: 0, commits: 0, endorsements: 2, elo: 1200, baselineOn: null, windowStart: null },
+    stats: { stars: 0, mergedPrs: 0, commits: 0, starsCapped: false, mergedPrsCapped: false, commitsCapped: false, fetchedAt: null },
   };
 }
 

@@ -1,4 +1,5 @@
 import { withBasePath } from "@/basePath";
+import { expireAll } from "@/ui/cache";
 import { leaderboardPath } from "@/ui/query";
 import type {
   EndorseResult,
@@ -48,9 +49,9 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
     response = await fetch(withBasePath(path), {
+      cache: "no-store",
       ...init,
       headers,
-      cache: "no-store",
       signal,
     });
   } catch (caught) {
@@ -68,20 +69,40 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   return body as T;
 }
 
+const OWN_WRITE_MS = 60_000;
+let lastWrite = 0;
+
+/**
+ * Public data comes from the CDN. The server purges it after a write, but for a minute this browser
+ * also asks under a new URL, so students always see their own change even if the purge is slow.
+ */
+function getPublic<T>(path: string) {
+  const own = Date.now() - lastWrite < OWN_WRITE_MS;
+  return requestJson<T>(own ? `${path}${path.includes("?") ? "&" : "?"}fresh=${lastWrite}` : path, { cache: "default" });
+}
+
+/** For writes that change what the board or a profile shows. */
+async function publicWrite<T>(path: string, init: RequestInit): Promise<T> {
+  const result = await requestJson<T>(path, init);
+  lastWrite = Date.now();
+  expireAll();
+  return result;
+}
+
 export function getLeaderboard(period: string | null, faculty: string | null, program: string | null) {
-  return requestJson<LeaderboardResponse>(leaderboardPath(period, faculty, program));
+  return getPublic<LeaderboardResponse>(leaderboardPath(period, faculty, program));
 }
 
 export function getFaculties() {
-  return requestJson<FacultyCatalog>("/api/faculties");
+  return requestJson<FacultyCatalog>("/api/faculties", { cache: "default" });
 }
 
 export function getProfile(login: string) {
-  return requestJson<PublicProfile>(`/api/profiles/${encodeURIComponent(login)}`);
+  return getPublic<PublicProfile>(`/api/profiles/${encodeURIComponent(login)}`);
 }
 
 export function toggleEndorse(login: string) {
-  return requestJson<EndorseResult>(`/api/profiles/${encodeURIComponent(login)}/endorse`, { method: "POST" });
+  return publicWrite<EndorseResult>(`/api/profiles/${encodeURIComponent(login)}/endorse`, { method: "POST" });
 }
 
 export function getMe() {
@@ -89,25 +110,25 @@ export function getMe() {
 }
 
 export function updateMe(patch: ProfilePatchBody) {
-  return requestJson<MyAccount>("/api/me", { method: "PATCH", body: JSON.stringify(patch) });
+  return publicWrite<MyAccount>("/api/me", { method: "PATCH", body: JSON.stringify(patch) });
 }
 
 export function completeOnboarding() {
-  return requestJson<MyAccount>("/api/me/onboarding/complete", { method: "POST" });
+  return publicWrite<MyAccount>("/api/me/onboarding/complete", { method: "POST" });
 }
 
 export function uploadAvatar(file: Blob) {
   const form = new FormData();
   form.set("file", file, "avatar");
-  return requestJson<MyAccount>("/api/me/avatar", { method: "POST", body: form });
+  return publicWrite<MyAccount>("/api/me/avatar", { method: "POST", body: form });
 }
 
 export function resetAvatar() {
-  return requestJson<MyAccount>("/api/me/avatar", { method: "DELETE" });
+  return publicWrite<MyAccount>("/api/me/avatar", { method: "DELETE" });
 }
 
 export function searchPrograms(query: string, signal?: AbortSignal) {
-  return requestJson<ProgramSearchResponse>(`/api/programs/search?q=${encodeURIComponent(query)}`, { signal });
+  return requestJson<ProgramSearchResponse>(`/api/programs/search?q=${encodeURIComponent(query)}`, { signal, cache: "default" });
 }
 
 export function startOnboarding(email: string) {

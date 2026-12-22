@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { withBasePath } from "@/basePath";
 import { logOut } from "@/ui/api";
@@ -8,8 +9,9 @@ import { SIGN_IN_HREF } from "@/ui/guide";
 import { CloseIcon, MenuIcon } from "@/ui/icons";
 import { joinHref } from "@/ui/join";
 import { accountName } from "@/ui/format";
+import { useWarmBoard } from "@/ui/publicData";
 import type { MyAccount } from "@/ui/types";
-import { forgetViewer, useViewer } from "@/ui/viewer";
+import { useViewer } from "@/ui/viewer";
 
 export type Section = "leaderboard" | "scores" | "account" | null;
 
@@ -20,10 +22,10 @@ const LINKS = [
 
 export function Brand() {
   return (
-    <a className="brand" href={withBasePath("/")}>
+    <Link className="brand" href="/">
       <img src={withBasePath("/mustang.png")} width={62} height={24} alt="" />
       <span>Western Git Rank</span>
-    </a>
+    </Link>
   );
 }
 
@@ -33,7 +35,7 @@ async function signOut() {
   } catch {
     /* The cookie clear is the point. A failed call still sends the student home. */
   }
-  forgetViewer();
+  // A full load on purpose: it drops everything held in memory for this student.
   window.location.assign(withBasePath("/"));
 }
 
@@ -94,32 +96,36 @@ function HeaderMenu({ me, current }: { me: MyAccount | null; current: Section })
             <span>@{me.login}</span>
           </p>
         ) : null}
-        <ul>
+        <ul
+          onClick={(event) => {
+            if ((event.target as Element).closest("a")) setOpen(false);
+          }}
+        >
           {LINKS.map((link) => (
             <li key={link.id} className="narrow-only">
-              <a href={withBasePath(link.href)} aria-current={current === link.id ? "page" : undefined}>
+              <Link href={link.href} aria-current={current === link.id ? "page" : undefined}>
                 {link.label}
-              </a>
+              </Link>
             </li>
           ))}
           {me ? (
             <>
               <li>
-                <a href={withBasePath(me.onboarding?.completed ? `/u/${me.login}` : joinHref(me.onboarding?.nextStep))}>My Profile</a>
+                <Link href={me.onboarding?.completed ? `/u/${me.login}` : joinHref(me.onboarding?.nextStep)}>My Profile</Link>
               </li>
               <li>
-                <a
-                  href={withBasePath(me.onboarding?.completed ? "/signed-in" : joinHref(me.onboarding?.nextStep))}
+                <Link
+                  href={me.onboarding?.completed ? "/signed-in" : joinHref(me.onboarding?.nextStep)}
                   aria-current={current === "account" ? "page" : undefined}
                 >
                   Edit Profile
-                </a>
+                </Link>
               </li>
               {me.onboarding?.completed ? null : (
                 <li>
-                  <a className="menu-setup" href={withBasePath(joinHref(me.onboarding?.nextStep))}>
+                  <Link className="menu-setup" href={joinHref(me.onboarding?.nextStep)}>
                     Finish Setup
-                  </a>
+                  </Link>
                 </li>
               )}
               <li className="menu-end">
@@ -141,6 +147,7 @@ function HeaderMenu({ me, current }: { me: MyAccount | null; current: Section })
 
 export function Frame({ current, children }: { current: Section; children: ReactNode }) {
   const viewer = useViewer();
+  useWarmBoard();
   const me = viewer.state === "signedIn" ? viewer.me : null;
 
   return (
@@ -153,9 +160,9 @@ export function Frame({ current, children }: { current: Section; children: React
           <Brand />
           <nav className="app-nav" aria-label="Primary">
             {LINKS.map((link) => (
-              <a key={link.id} href={withBasePath(link.href)} aria-current={current === link.id ? "page" : undefined}>
+              <Link key={link.id} href={link.href} aria-current={current === link.id ? "page" : undefined}>
                 {link.label}
-              </a>
+              </Link>
             ))}
           </nav>
           <div className="app-actions" data-loading={viewer.state === "loading" ? "true" : undefined}>
@@ -164,9 +171,9 @@ export function Frame({ current, children }: { current: Section; children: React
                 <a className="btn btn-ghost btn-sm wide-only" href={SIGN_IN_HREF}>
                   Log in
                 </a>
-                <a className="btn btn-primary btn-sm" href={withBasePath("/join")}>
+                <Link className="btn btn-primary btn-sm" href="/join">
                   Join
-                </a>
+                </Link>
               </>
             )}
             <HeaderMenu me={me} current={current} />
@@ -184,7 +191,7 @@ export function Frame({ current, children }: { current: Section; children: React
 export function Footer() {
   return (
     <footer className="wrap foot">
-      <a href={withBasePath("/how-scores-work")}>How scores work</a>
+      <Link href="/how-scores-work">How scores work</Link>
       <span>Not affiliated with Western University</span>
     </footer>
   );

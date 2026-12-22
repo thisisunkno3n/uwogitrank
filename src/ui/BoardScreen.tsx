@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { withBasePath } from "@/basePath";
-import { getFaculties, getLeaderboard, toggleEndorse } from "@/ui/api";
-import { emptyKind, filterRows, hasFilters, normalizeQuery, splitPodium, standing } from "@/ui/board";
+import { emptyKind, filterRows, hasFilters, normalizeQuery, splitPodium, standing, withMyEndorsements } from "@/ui/board";
 import { BoardTable } from "@/ui/BoardTable";
 import { plural } from "@/ui/format";
 import { Frame } from "@/ui/Frame";
@@ -13,8 +12,9 @@ import { ChevronIcon, SearchIcon } from "@/ui/icons";
 import { Notice } from "@/ui/Notice";
 import { Podium } from "@/ui/Podium";
 import { facultyShort } from "@/ui/programs";
+import { endorse, useBoard } from "@/ui/publicData";
 import { boardHref, PERIODS } from "@/ui/query";
-import type { FacultyCatalog, LeaderboardResponse, NamedSlug } from "@/ui/types";
+import type { FacultyInfo, LeaderboardResponse, NamedSlug } from "@/ui/types";
 import { useViewer } from "@/ui/viewer";
 
 function withCurrent<T extends NamedSlug>(options: readonly T[], current: string): NamedSlug[] {
@@ -51,76 +51,52 @@ export function BoardHead() {
   );
 }
 
-export function BoardScreen() {
+/**
+ * Change the filters in place. The page is the same for every filter, so `router.replace` would
+ * only wait on the network for a copy of it. Next.js keeps `useSearchParams` in step with this.
+ */
+function showView(href: string) {
+  window.history.replaceState(null, "", withBasePath(href));
+}
+
+export function BoardScreen({ faculties }: { faculties: FacultyInfo[] }) {
   const params = useSearchParams();
-  const router = useRouter();
   const viewer = useViewer();
   const periodRaw = params.get("period");
   const faculty = params.get("faculty") ?? "";
   const program = params.get("program") ?? "";
   const period = periodRaw && periodRaw.length > 0 ? periodRaw : "all";
 
-  const [board, setBoard] = useState<LeaderboardResponse | null>(null);
-  const [stale, setStale] = useState(true);
-  const [catalog, setCatalog] = useState<FacultyCatalog | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { data, error: loadError, retry } = useBoard(period, faculty, program);
+  const [endorseError, setEndorseError] = useState<unknown>(null);
   const [pendingLogin, setPendingLogin] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    let cancel = false;
-    setStale(true);
-    setError(null);
-    getLeaderboard(periodRaw, faculty || null, program || null)
-      .then((next) => {
-        if (cancel) return;
-        setBoard(next);
-        setStale(false);
-      })
-      .catch((caught: unknown) => {
-        if (cancel) return;
-        setBoard(null);
-        setError(caught);
-      });
-    return () => {
-      cancel = true;
-    };
-  }, [periodRaw, faculty, program, reload]);
+  // Hold the last view, dimmed, for the moments when the next one has nothing to draw yet.
+  const [last, setLast] = useState<LeaderboardResponse | null>(data);
+  if (data && data !== last) setLast(data);
+  const board = data ?? (loadError ? null : last);
+  const stale = data === null;
+  const error = endorseError ?? loadError;
 
-  useEffect(() => {
-    let cancel = false;
-    getFaculties()
-      .then((next) => {
-        if (!cancel) setCatalog(next);
-      })
-      .catch(() => {
-        /* The board still works. Only the faculty pills are missing. */
-      });
-    return () => {
-      cancel = true;
-    };
-  }, []);
-
-  const facultyInfo = catalog?.faculties.find((item) => item.slug === faculty) ?? null;
+  const facultyInfo = faculties.find((item) => item.slug === faculty) ?? null;
   const programs = withCurrent(facultyInfo?.programs ?? [], program);
   const filtered = hasFilters({ period, faculty, program });
-  const rows = board?.rows ?? null;
+  const me = viewer.state === "signedIn" ? viewer.me : null;
+  const rows = useMemo(() => (board ? withMyEndorsements(board.rows, me) : null), [board, me]);
   const shown = rows ? filterRows(rows, query) : [];
   const split = splitPodium(rows ?? [], query);
-  const me = viewer.state === "signedIn" ? viewer.me : null;
   const canEndorse = Boolean(me?.onboarding?.completed);
   const periodLabel = PERIODS.find((item) => item.id === period)?.label ?? period;
   const empty = rows ? emptyKind({ rows: rows.length, shown: shown.length, filtered, query }) : "none";
 
   async function onEndorse(login: string) {
     setPendingLogin(login);
-    setError(null);
+    setEndorseError(null);
     try {
-      await toggleEndorse(login);
-      setBoard(await getLeaderboard(periodRaw, faculty || null, program || null));
+      await endorse(login);
     } catch (caught) {
-      setError(caught);
+      setEndorseError(caught);
     } finally {
       setPendingLogin(null);
     }
@@ -137,7 +113,7 @@ export function BoardScreen() {
         onClick={(event: MouseEvent) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          router.replace(input.href, { scroll: false });
+          showView(input.href);
         }}
       >
         {input.label}
@@ -166,7 +142,7 @@ export function BoardScreen() {
           </span>
           <div className="pills">
             {pill({ key: "all", label: "All", active: faculty === "", href: boardHref({ period, faculty: "", program: "" }) })}
-            {withCurrent(catalog?.faculties ?? [], faculty).map((item) =>
+            {withCurrent(faculties, faculty).map((item) =>
               pill({
                 key: item.slug,
                 label: facultyShort(item),
@@ -188,7 +164,7 @@ export function BoardScreen() {
               <span className="sr">Program</span>
               <select
                 value={program}
-                onChange={(event) => router.replace(boardHref({ period, faculty, program: event.target.value }), { scroll: false })}
+                onChange={(event) => showView(boardHref({ period, faculty, program: event.target.value }))}
               >
                 <option value="">All programs</option>
                 {programs.map((item) => (
@@ -210,7 +186,7 @@ export function BoardScreen() {
       <Notice error={error} />
       {error && !rows ? (
         <p className="form-end">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setReload((value) => value + 1)}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={retry}>
             Try again
           </button>
         </p>

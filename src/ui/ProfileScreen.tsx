@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { withBasePath } from "@/basePath";
-import { ApiError, getLeaderboard, getProfile, toggleEndorse } from "@/ui/api";
+import Link from "next/link";
+import { useState } from "react";
+import { ApiError } from "@/ui/api";
 import { Avatar } from "@/ui/Avatar";
-import { findRow, sameLogin } from "@/ui/board";
+import { sameLogin, withMyEndorsements } from "@/ui/board";
 import { EndorseButton } from "@/ui/EndorseButton";
 import { dayStamp, formatNum, personName, plural } from "@/ui/format";
 import { Frame } from "@/ui/Frame";
 import { SCORE_ICONS, ScoreBreakdown } from "@/ui/guide";
 import { GitHubIcon, GlobeIcon, LinkedInIcon, XIcon } from "@/ui/icons";
 import { Notice } from "@/ui/Notice";
+import { endorse, useProfile } from "@/ui/publicData";
 import { ShareButton } from "@/ui/ShareButton";
 import type { NamedSlug, PublicProfile } from "@/ui/types";
 import { useViewer } from "@/ui/viewer";
@@ -136,9 +137,9 @@ export function ProfileCard({
         />
         <ShareButton url={profile.share.url} name={name} wide />
         {mine ? (
-          <a className="btn btn-dark btn-sm" href={withBasePath("/signed-in")}>
+          <Link className="btn btn-dark btn-sm" href="/signed-in">
             Edit profile
-          </a>
+          </Link>
         ) : null}
       </footer>
     </article>
@@ -147,54 +148,17 @@ export function ProfileCard({
 
 export function ProfileScreen({ login }: { login: string }) {
   const viewer = useViewer();
-  const [profile, setProfile] = useState<PublicProfile | null>(null);
-  const [rank, setRank] = useState<{ rank: number; total: number } | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const { profile, rank, error: loadError } = useProfile(login);
+  const [endorseError, setEndorseError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
-
-  useEffect(() => {
-    let cancel = false;
-    setProfile(null);
-    setRank(null);
-    setError(null);
-    getProfile(login)
-      .then((next) => {
-        if (!cancel) setProfile(next);
-      })
-      .catch((caught: unknown) => {
-        if (!cancel) setError(caught);
-      });
-    getLeaderboard("all", null, null)
-      .then((board) => {
-        if (cancel) return;
-        const row = findRow(board.rows, login);
-        setRank(row ? { rank: row.rank, total: board.rows.length } : null);
-      })
-      .catch(() => {
-        /* Rank is extra. The profile still renders without it. */
-      });
-    return () => {
-      cancel = true;
-    };
-  }, [login]);
 
   async function onEndorse() {
     setPending(true);
-    setError(null);
+    setEndorseError(null);
     try {
-      const result = await toggleEndorse(login);
-      setProfile((current) =>
-        current
-          ? {
-              ...current,
-              score: result.score,
-              endorse: { count: result.count, endorsedByMe: result.endorsed },
-              breakdown: { ...current.breakdown, endorsements: result.count },
-            }
-          : current,
-      );
+      await endorse(login);
     } catch (caught) {
-      setError(caught);
+      setEndorseError(caught);
     } finally {
       setPending(false);
     }
@@ -202,17 +166,19 @@ export function ProfileScreen({ login }: { login: string }) {
 
   const me = viewer.state === "signedIn" ? viewer.me : null;
   const mine = sameLogin(me?.login, login);
-  const missing = error instanceof ApiError && error.status === 404;
+  const missing = loadError instanceof ApiError && loadError.status === 404;
+  const error = endorseError ?? loadError;
+  const [shown] = profile && !missing ? withMyEndorsements([profile], me) : [];
 
   return (
     <Frame current={null}>
       <div className="profile-wrap">
-        <a className="back" href={withBasePath("/leaderboard")}>
+        <Link className="back" href="/leaderboard">
           Leaderboard
-        </a>
-        {profile ? (
+        </Link>
+        {shown ? (
           <ProfileCard
-            profile={profile}
+            profile={shown}
             rank={rank}
             mine={mine}
             canEndorse={Boolean(me?.onboarding?.completed)}

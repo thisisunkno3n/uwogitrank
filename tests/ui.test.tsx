@@ -32,6 +32,7 @@ const row: LeaderboardRow = {
     baselineOn: null,
     windowStart: null,
   },
+  stats: { stars: 842, mergedPrs: 37, commits: 1204, starsCapped: false, mergedPrsCapped: false, commitsCapped: false, fetchedAt: null },
 };
 
 describe("numbers and filters", () => {

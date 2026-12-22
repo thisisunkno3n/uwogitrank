@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { useSearchParams } from "next/navigation";
-import { withBasePath } from "@/basePath";
+import { useRouter, useSearchParams } from "next/navigation";
 import { formatNum } from "@/ui/format";
 import { Frame } from "@/ui/Frame";
 import { SIGN_IN_HREF } from "@/ui/guide";
@@ -21,10 +21,10 @@ export function SetupBanner({ me }: { me: MyAccount }) {
         <strong>Finish setup.</strong>{" "}
         {me.verified ? "Finish your profile to join the leaderboard." : "Finish joining to appear on the leaderboard."}
       </p>
-      <a className="btn btn-primary btn-sm" href={withBasePath(joinHref(me.onboarding.nextStep))}>
+      <Link className="btn btn-primary btn-sm" href={joinHref(me.onboarding.nextStep)}>
         Finish setup
         <ArrowIcon size={16} className="btn-arrow" />
-      </a>
+      </Link>
     </div>
   );
 }
@@ -78,9 +78,9 @@ function Editor({ me }: { me: MyAccount }) {
         </dl>
         {me.refreshError ? <p className="field-error">Last GitHub refresh failed: {me.refreshError}</p> : null}
         {me.onboarding?.completed ? (
-          <a className="btn btn-ghost btn-block" href={withBasePath(`/u/${me.login}`)}>
+          <Link className="btn btn-ghost btn-block" href={`/u/${me.login}`}>
             View public profile
-          </a>
+          </Link>
         ) : null}
       </aside>
     </div>
@@ -89,13 +89,14 @@ function Editor({ me }: { me: MyAccount }) {
 
 export function AccountScreen() {
   const emailTaken = useSearchParams().get("error") === "email_taken";
+  const router = useRouter();
   const viewer = useViewer();
   useEffect(() => {
     if (viewer.state !== "signedIn") return;
     if (viewer.me.onboarding && !viewer.me.onboarding.completed) {
-      window.location.replace(withBasePath(joinHref(viewer.me.onboarding.nextStep)));
+      router.replace(joinHref(viewer.me.onboarding.nextStep));
     }
-  }, [viewer]);
+  }, [viewer, router]);
   return (
     <Frame current="account">
       <div className="page-head">
@@ -125,9 +126,9 @@ export function AccountScreen() {
               <GitHubIcon />
               Log in with GitHub
             </a>
-            <a className="btn btn-ghost" href={withBasePath("/join")}>
+            <Link className="btn btn-ghost" href="/join">
               Join
-            </a>
+            </Link>
           </div>
         </div>
       ) : null}

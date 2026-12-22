@@ -1,4 +1,4 @@
-import { withBasePath } from "@/basePath";
+import Link from "next/link";
 import { Avatar } from "@/ui/Avatar";
 import { sameLogin } from "@/ui/board";
 import { EndorseButton } from "@/ui/EndorseButton";
@@ -63,9 +63,9 @@ export function BoardTable({
                     <Avatar contributor={row.contributor} size={38} />
                     <span className="who-text">
                       <span className="who-name">
-                        <a className="row-link" href={withBasePath(row.share.path)}>
+                        <Link className="row-link" href={row.share.path}>
                           {name}
-                        </a>
+                        </Link>
                         {mine ? <span className="you">You</span> : null}
                       </span>
                       <span className="handle">@{login}</span>

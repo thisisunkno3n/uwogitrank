@@ -1,50 +1,74 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { ApiError, getMe } from "@/ui/api";
-import type { Viewer } from "@/ui/board";
+import { sameLogin, type Viewer } from "@/ui/board";
 import type { MyAccount } from "@/ui/types";
 
-let pending: Promise<Viewer> | null = null;
-const listeners = new Set<(viewer: Viewer) => void>();
+/** How long a page switch trusts the last `/api/me` before checking it again in the background. */
+export const VIEWER_FRESH_MS = 60_000;
 
-function loadViewer(): Promise<Viewer> {
-  if (!pending) {
-    pending = getMe()
-      .then((me): Viewer => ({ state: "signedIn", me }))
-      .catch((caught: unknown): Viewer => {
-        pending = null;
-        if (caught instanceof ApiError && caught.status === 401) return { state: "signedOut" };
-        return { state: "unknown", error: caught };
-      });
-  }
-  return pending;
+const LOADING: Viewer = { state: "loading" };
+let current: Viewer = LOADING;
+let checkedAt = 0;
+let pending: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function publish(viewer: Viewer) {
+  current = viewer;
+  for (const listener of listeners) listener();
 }
 
-export function forgetViewer() {
-  pending = null;
+/** Read `/api/me` at most once a minute, however many screens ask. */
+export function loadViewer(): Promise<void> {
+  if (pending) return pending;
+  if (current.state !== "loading" && Date.now() - checkedAt < VIEWER_FRESH_MS) return Promise.resolve();
+  const settle = (viewer: Viewer, at: number) => {
+    // A save published a newer account while this was in flight.
+    if (pending !== request) return;
+    pending = null;
+    checkedAt = at;
+    publish(viewer);
+  };
+  const request: Promise<void> = getMe().then(
+    (me) => settle({ state: "signedIn", me }, Date.now()),
+    (caught: unknown) => {
+      if (caught instanceof ApiError && caught.status === 401) settle({ state: "signedOut" }, Date.now());
+      // A failed background check is not a sign out. Zero makes the next page try again.
+      else settle(current.state === "signedIn" || current.state === "signedOut" ? current : { state: "unknown", error: caught }, 0);
+    },
+  );
+  pending = request;
+  return request;
 }
 
 /** Share a fresh `/api/me` body, so the header follows a save without another request. */
 export function publishViewer(me: MyAccount) {
-  const viewer: Viewer = { state: "signedIn", me };
-  pending = Promise.resolve(viewer);
-  for (const listener of listeners) listener(viewer);
+  pending = null;
+  checkedAt = Date.now();
+  publish({ state: "signedIn", me });
 }
 
-/** The signed-in student, shared by the header and the screen so /api/me is read once per page. */
+export function setEndorsed(login: string, endorsed: boolean) {
+  if (current.state !== "signedIn") return;
+  const others = (current.me.endorsed ?? []).filter((item) => !sameLogin(item, login));
+  publishViewer({ ...current.me, endorsed: endorsed ? [...others, login] : others });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The signed-in student. Lives outside React, so switching pages neither refetches nor flashes it. */
 export function useViewer(): Viewer {
-  const [viewer, setViewer] = useState<Viewer>({ state: "loading" });
+  const viewer = useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => LOADING,
+  );
   useEffect(() => {
-    let cancel = false;
-    listeners.add(setViewer);
-    void loadViewer().then((next) => {
-      if (!cancel) setViewer(next);
-    });
-    return () => {
-      cancel = true;
-      listeners.delete(setViewer);
-    };
+    void loadViewer();
   }, []);
   return viewer;
 }

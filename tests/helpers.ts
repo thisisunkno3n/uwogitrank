@@ -6,6 +6,7 @@ import { rankScore } from "@/domain/score";
 import { MemoryVerificationCodeSink } from "@/email/sink";
 import { UnconfiguredEmailSender } from "@/email/sender";
 import type { AppDeps } from "@/server/deps";
+import { directCache, type PublicCache } from "@/server/publicCache";
 
 let githubId = 1000;
 
@@ -25,7 +26,7 @@ export function testConfig(overrides: Record<string, string | undefined> = {}): 
 
 export function appDeps(
   store: MemoryStore,
-  options?: { config?: AppConfig; now?: Date; sink?: MemoryVerificationCodeSink },
+  options?: { config?: AppConfig; now?: Date; sink?: MemoryVerificationCodeSink; publicCache?: PublicCache },
 ): AppDeps & { sink: MemoryVerificationCodeSink } {
   const sink = options?.sink ?? new MemoryVerificationCodeSink();
   return {
@@ -35,6 +36,7 @@ export function appDeps(
     email: new UnconfiguredEmailSender(),
     sink,
     github: null,
+    publicCache: options?.publicCache ?? directCache,
   };
 }
 

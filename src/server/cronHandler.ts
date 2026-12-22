@@ -34,6 +34,7 @@ export async function handleCron(
     timeBudgetMs: number;
     limit: number;
     continueJob: (url: string) => Promise<void>;
+    onUpdated?: () => void;
   },
 ): Promise<Response> {
   if (!deps.config.cronSecret) {
@@ -73,6 +74,7 @@ export async function handleCron(
       limit: deps.limit,
       timeBudgetMs: deps.timeBudgetMs,
     });
+    if (result.updated.length > 0) deps.onUpdated?.();
     let continued = false;
     let continuationError: string | null = null;
     if (result.remaining > 0 && chain < CRON_MAX_CHAIN) {

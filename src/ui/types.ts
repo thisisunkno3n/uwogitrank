@@ -36,6 +36,7 @@ export interface LeaderboardRow {
   score: number;
   share: { path: string; url: string };
   breakdown: ScoreBreakdown;
+  stats: ProfileStats;
 }
 
 export interface LeaderboardResponse {
@@ -56,9 +57,7 @@ export interface ProfileStats {
   fetchedAt: string | null;
 }
 
-export interface PublicProfile extends LeaderboardRow {
-  stats: ProfileStats;
-}
+export type PublicProfile = LeaderboardRow;
 
 export interface FacultyInfo {
   slug: string;
@@ -107,6 +106,8 @@ export interface MyAccount {
   elo: number;
   score: number;
   refreshError: string | null;
+  /** Logins this student endorses. Public responses are shared by everyone, so they cannot say. */
+  endorsed?: string[];
 }
 
 export interface EndorseResult {

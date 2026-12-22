@@ -22,7 +22,6 @@ describe("leaderboard snapshot deltas", () => {
       periodRaw: "7d",
       facultyRaw: "Science",
       programRaw: null,
-      viewerId: null,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -42,7 +41,6 @@ describe("leaderboard snapshot deltas", () => {
       periodRaw: "all",
       facultyRaw: null,
       programRaw: "computer-science",
-      viewerId: null,
       publicAppUrl: "https://felixjeong.com/lab/uwogitrank",
       now: NOW,
     });
@@ -69,6 +67,7 @@ describe("leaderboard snapshot deltas", () => {
         "secondaryFaculty",
         "secondaryProgram",
         "share",
+        "stats",
         "websiteUrl",
         "xUrl",
       ].sort(),

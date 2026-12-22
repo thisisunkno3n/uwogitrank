@@ -29,10 +29,11 @@ import { utcDate } from "@/domain/dates";
 import { CODE_MAX_ATTEMPTS, CODE_TTL_MS, type CodeStatus } from "@/domain/codes";
 import { normalizeUwoEmail } from "@/domain/emailAddress";
 import { pickPair } from "@/domain/pair";
-import { parsePeriod, periodScore, type Period } from "@/domain/periods";
+import { addUtcDays } from "@/domain/dates";
+import { parsePeriod, PERIOD_DAYS, periodScore, type Period } from "@/domain/periods";
 import { rankScore, type ScoreParts } from "@/domain/score";
 import { StoreError } from "@/db/errors";
-import type { GithubStatsRecord, ProfilePatch, Store, UserRecord } from "@/db/types";
+import type { BoardEntry, GithubStatsRecord, ProfilePatch, Store, UserRecord } from "@/db/types";
 import { pickVerifiedUwoEmail } from "@/auth/uwoEmail";
 import { generateNumericCode, hashVerificationCode } from "@/auth/tokens";
 import type { GitHubIdentity } from "@/auth/githubOAuth";
@@ -392,6 +393,17 @@ export interface LeaderboardRow {
   score: number;
   share: { path: string; url: string };
   breakdown: ScoreParts & { baselineOn: string | null; windowStart: string | null };
+  stats: ProfileStats;
+}
+
+export interface ProfileStats {
+  stars: number;
+  mergedPrs: number;
+  commits: number;
+  starsCapped: boolean;
+  mergedPrsCapped: boolean;
+  commitsCapped: boolean;
+  fetchedAt: string | null;
 }
 
 function contributorOf(user: UserRecord): ContributorJson {
@@ -450,37 +462,42 @@ function socialsOf(user: UserRecord): { xUrl: string | null; linkedinUrl: string
   return { xUrl: user.xUrl, linkedinUrl: user.linkedinUrl, websiteUrl: user.websiteUrl };
 }
 
-function countsFrom(stats: GithubStatsRecord | undefined): Pick<ScoreParts, "stars" | "mergedPrs" | "commits"> {
+function countsFrom(stats: GithubStatsRecord | null): Pick<ScoreParts, "stars" | "mergedPrs" | "commits"> {
   if (!stats?.hasSuccessfulFetch) return { stars: 0, mergedPrs: 0, commits: 0 };
   return { stars: stats.stars, mergedPrs: stats.mergedPrs, commits: stats.commits };
 }
 
-function userMatches(
-  user: UserRecord,
+function rowMatches(
+  row: LeaderboardRow,
   faculty: FacultyInfo | null,
   program: ProgramInfo | null,
   programQuery: string | null,
 ): boolean {
-  const facultySlugs = [user.facultySlug, user.secondaryFacultySlug].filter((slug): slug is string => Boolean(slug));
-  const programSlugs = [user.programSlug, user.secondaryProgramSlug].filter((slug): slug is string => Boolean(slug));
-  if (faculty && !facultySlugs.includes(faculty.slug)) return false;
-  if (program && !programSlugs.includes(program.slug)) return false;
-  if (!program && programQuery) {
-    const key = programQuery.trim().toLowerCase();
-    const pairs: Array<{ facultySlug: string; programSlug: string }> = [];
-    if (user.facultySlug && user.programSlug) pairs.push({ facultySlug: user.facultySlug, programSlug: user.programSlug });
-    if (user.secondaryFacultySlug && user.secondaryProgramSlug) {
-      pairs.push({ facultySlug: user.secondaryFacultySlug, programSlug: user.secondaryProgramSlug });
-    }
-    return pairs.some((pair) => {
-      const userFaculty = resolveFaculty(pair.facultySlug);
-      if (!userFaculty) return pair.programSlug === key;
-      const userProgram = resolveProgram(userFaculty, pair.programSlug);
-      if (!userProgram) return pair.programSlug === key;
-      return userProgram.slug === key || userProgram.name.toLowerCase() === key;
-    });
-  }
-  return true;
+  if (faculty && row.faculty?.slug !== faculty.slug && row.secondaryFaculty?.slug !== faculty.slug) return false;
+  const programs = [row.program, row.secondaryProgram];
+  if (program) return programs.some((item) => item?.slug === program.slug);
+  if (!programQuery) return true;
+  const key = programQuery.trim().toLowerCase();
+  return programs.some((item) => item?.slug === key || item?.name.toLowerCase() === key);
+}
+
+export interface Board {
+  generatedAt: string;
+  rows: LeaderboardRow[];
+}
+
+/** Everyone, ranked, for one period. Filters are applied to this, so one cached copy serves every filter. */
+export async function rankEveryone(input: { store: Store; period: Period; publicAppUrl: string; now: Date }): Promise<Board> {
+  const today = utcDate(input.now);
+  const windowStart = input.period === "all" ? null : addUtcDays(today, -PERIOD_DAYS[input.period]);
+  const entries = await input.store.listBoardEntries(windowStart);
+  const rows = entries.map((entry) => scoreEntry({ entry, period: input.period, today, publicAppUrl: input.publicAppUrl }));
+  rows.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.elo !== a.elo) return b.elo - a.elo;
+    return a.contributor.login.localeCompare(b.contributor.login);
+  });
+  return { generatedAt: input.now.toISOString(), rows };
 }
 
 export async function buildLeaderboard(input: {
@@ -488,16 +505,11 @@ export async function buildLeaderboard(input: {
   periodRaw: string | null;
   facultyRaw: string | null;
   programRaw: string | null;
-  viewerId: string | null;
   publicAppUrl: string;
   now: Date;
-}): Promise<{
-  period: Period;
-  faculty: string | null;
-  program: string | null;
-  generatedAt: string;
-  rows: LeaderboardRow[];
-}> {
+  /** Where the ranked board comes from. Defaults to reading the database. */
+  loadBoard?: (period: Period, read: () => Promise<Board>) => Promise<Board>;
+}): Promise<Board & { period: Period; faculty: string | null; program: string | null }> {
   let period: Period;
   try {
     period = parsePeriod(input.periodRaw);
@@ -514,70 +526,17 @@ export async function buildLeaderboard(input: {
     throw new HttpError(400, "Unknown program.", "bad_program");
   }
 
-  const users = (await input.store.listPublicUsers()).filter((user) =>
-    userMatches(user, faculty, program, input.programRaw),
-  );
-  const ids = users.map((user) => user.id);
-  const today = utcDate(input.now);
-  const windowStart = period === "all" ? null : periodScore({ period, today, current: emptyParts(), snapshots: [] }).windowStart;
-  const [stats, endorsements, endorsed, candidates] = await Promise.all([
-    input.store.githubStatsFor(ids),
-    input.store.endorsementCounts(ids),
-    input.viewerId ? input.store.endorsedEndorseeIds(input.viewerId) : Promise.resolve(new Set<string>()),
-    windowStart ? input.store.snapshotCandidates(ids, windowStart) : Promise.resolve(new Map()),
-  ]);
-
-  const rows: LeaderboardRow[] = users.map((user) => {
-    const github = countsFrom(stats.get(user.id));
-    const current: ScoreParts = {
-      ...github,
-      endorsements: endorsements.get(user.id) ?? 0,
-      elo: user.elo,
-    };
-    const scored = periodScore({
-      period,
-      today,
-      current,
-      snapshots: candidates.get(user.id) ?? [],
-    });
-    const labels = catalogPair(user);
-    return {
-      rank: 0,
-      contributor: contributorOf(user),
-      faculty: labels.faculty,
-      program: labels.program,
-      secondaryFaculty: labels.secondaryFaculty,
-      secondaryProgram: labels.secondaryProgram,
-      programLabel: labels.programLabel,
-      ...socialsOf(user),
-      endorse: { count: current.endorsements, endorsedByMe: endorsed.has(user.id) },
-      elo: user.elo,
-      score: scored.score,
-      share: shareLink(user.login, input.publicAppUrl),
-      breakdown: { ...scored.parts, baselineOn: scored.baselineOn, windowStart: scored.windowStart },
-    };
-  });
-
-  rows.sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score;
-    if (b.elo !== a.elo) return b.elo - a.elo;
-    return a.contributor.login.localeCompare(b.contributor.login);
-  });
-  rows.forEach((row, index) => {
-    row.rank = index + 1;
-  });
-
+  const read = () => rankEveryone({ store: input.store, period, publicAppUrl: input.publicAppUrl, now: input.now });
+  const board = await (input.loadBoard ? input.loadBoard(period, read) : read());
   return {
     period,
     faculty: faculty?.slug ?? null,
     program: program?.slug ?? (input.programRaw ? input.programRaw.trim().toLowerCase() : null),
-    generatedAt: input.now.toISOString(),
-    rows,
+    generatedAt: board.generatedAt,
+    rows: board.rows
+      .filter((row) => rowMatches(row, faculty, program, input.programRaw))
+      .map((row, index) => ({ ...row, rank: index + 1 })),
   };
-}
-
-function emptyParts(): ScoreParts {
-  return { stars: 0, mergedPrs: 0, commits: 0, endorsements: 0, elo: 1200 };
 }
 
 function shareLink(login: string, publicAppUrl: string): { path: string; url: string } {
@@ -585,45 +544,43 @@ function shareLink(login: string, publicAppUrl: string): { path: string; url: st
   return { path, url: `${publicAppUrl}${path}` };
 }
 
-async function scoreUser(input: {
-  store: Store;
-  user: UserRecord;
-  viewerId: string | null;
+function scoreEntry(input: {
+  entry: BoardEntry;
   period: Period;
+  today: string;
   publicAppUrl: string;
-  now: Date;
-  endorsed?: Set<string>;
-  endorsementCount?: number;
-  stats?: GithubStatsRecord;
-  snapshots?: { capturedOn: string; stars: number; mergedPrs: number; commits: number }[];
-}): Promise<LeaderboardRow> {
-  const today = utcDate(input.now);
-  const endorsementCount = input.endorsementCount ?? (await input.store.endorsementCounts([input.user.id])).get(input.user.id) ?? 0;
-  const stats = input.stats ?? (await input.store.getGithubStats(input.user.id)) ?? undefined;
-  const endorsed = input.endorsed ?? (input.viewerId ? await input.store.endorsedEndorseeIds(input.viewerId) : new Set<string>());
-  const current: ScoreParts = { ...countsFrom(stats), endorsements: endorsementCount, elo: input.user.elo };
-  const preview = periodScore({ period: input.period, today, current, snapshots: [] });
-  const snapshots =
-    input.snapshots ??
-    (preview.windowStart
-      ? ((await input.store.snapshotCandidates([input.user.id], preview.windowStart)).get(input.user.id) ?? [])
-      : []);
-  const scored = periodScore({ period: input.period, today, current, snapshots });
-  const labels = catalogPair(input.user);
+  endorsedByMe?: boolean;
+}): LeaderboardRow {
+  const { user, stats, endorsements, baseline } = input.entry;
+  const counts = countsFrom(stats);
+  const scored = periodScore({
+    period: input.period,
+    today: input.today,
+    current: { ...counts, endorsements, elo: user.elo },
+    snapshots: baseline ? [baseline] : [],
+  });
+  const labels = catalogPair(user);
   return {
     rank: 0,
-    contributor: contributorOf(input.user),
+    contributor: contributorOf(user),
     faculty: labels.faculty,
     program: labels.program,
     secondaryFaculty: labels.secondaryFaculty,
     secondaryProgram: labels.secondaryProgram,
     programLabel: labels.programLabel,
-    ...socialsOf(input.user),
-    endorse: { count: endorsementCount, endorsedByMe: endorsed.has(input.user.id) },
-    elo: input.user.elo,
+    ...socialsOf(user),
+    endorse: { count: endorsements, endorsedByMe: input.endorsedByMe ?? false },
+    elo: user.elo,
     score: scored.score,
-    share: shareLink(input.user.login, input.publicAppUrl),
+    share: shareLink(user.login, input.publicAppUrl),
     breakdown: { ...scored.parts, baselineOn: scored.baselineOn, windowStart: scored.windowStart },
+    stats: {
+      ...counts,
+      starsCapped: stats?.starsCapped ?? false,
+      mergedPrsCapped: stats?.mergedPrsCapped ?? false,
+      commitsCapped: stats?.commitsCapped ?? false,
+      fetchedAt: stats?.fetchedAt ?? null,
+    },
   };
 }
 
@@ -633,35 +590,20 @@ export async function getPublicProfile(input: {
   viewerId: string | null;
   publicAppUrl: string;
   now: Date;
-}) {
-  const user = await input.store.getUserByLogin(input.login);
-  if (!isPubliclyListed(user)) throw new HttpError(404, "Student not found.", "not_found");
-  const row = await scoreUser({
-    store: input.store,
-    user,
-    viewerId: input.viewerId,
+}): Promise<LeaderboardRow> {
+  const entry = await input.store.getPublicEntry(input.login, input.viewerId);
+  if (!entry) throw new HttpError(404, "Student not found.", "not_found");
+  return scoreEntry({
+    entry,
     period: "all",
+    today: utcDate(input.now),
     publicAppUrl: input.publicAppUrl,
-    now: input.now,
+    endorsedByMe: entry.endorsedByViewer,
   });
-  const stats = await input.store.getGithubStats(user.id);
-  return {
-    ...row,
-    stats: {
-      stars: stats?.hasSuccessfulFetch ? stats.stars : 0,
-      mergedPrs: stats?.hasSuccessfulFetch ? stats.mergedPrs : 0,
-      commits: stats?.hasSuccessfulFetch ? stats.commits : 0,
-      starsCapped: stats?.starsCapped ?? false,
-      mergedPrsCapped: stats?.mergedPrsCapped ?? false,
-      commitsCapped: stats?.commitsCapped ?? false,
-      fetchedAt: stats?.fetchedAt ?? null,
-    },
-  };
 }
 
 export async function toggleEndorsementForLogin(store: Store, endorserId: string, login: string, now: Date, publicAppUrl: string) {
-  const endorser = await rankedUser(store, endorserId);
-  const endorsee = await store.getUserByLogin(login);
+  const [endorser, endorsee] = await Promise.all([rankedUser(store, endorserId), store.getUserByLogin(login)]);
   if (!isPubliclyListed(endorsee)) throw new HttpError(404, "Student not found.", "not_found");
   if (endorser.id === endorsee.id) throw new HttpError(400, "You cannot endorse yourself.", "self_endorse");
   try {
@@ -718,8 +660,10 @@ export async function castVote(input: {
   const voter = await rankedUser(input.store, input.voterId);
   const battle = await input.store.getBattle(input.battleId);
   if (!battle) throw new HttpError(404, "Battle not found.", "not_found");
-  const left = await input.store.getUserById(battle.leftUserId);
-  const right = await input.store.getUserById(battle.rightUserId);
+  const [left, right] = await Promise.all([
+    input.store.getUserById(battle.leftUserId),
+    input.store.getUserById(battle.rightUserId),
+  ]);
   if (!isPubliclyListed(left) || !isPubliclyListed(right)) throw new HttpError(404, "Battle not found.", "not_found");
   let winnerId = input.winnerId ?? "";
   if (!winnerId && input.winnerLogin) {
@@ -756,27 +700,22 @@ export async function castVote(input: {
   }
 }
 
-export async function myAccount(store: Store, user: UserRecord, publicAppUrl: string, now: Date) {
-  const email = await store.verifiedEmailForUser(user.id);
-  const stats = await store.getGithubStats(user.id);
-  const score = isPubliclyListed(user)
-    ? (
-        await getPublicProfile({ store, login: user.login, viewerId: user.id, publicAppUrl, now })
-      ).score
-    : rankScore({
-        stars: stats?.hasSuccessfulFetch ? stats.stars : 0,
-        mergedPrs: stats?.hasSuccessfulFetch ? stats.mergedPrs : 0,
-        commits: stats?.hasSuccessfulFetch ? stats.commits : 0,
-        endorsements: 0,
-        elo: user.elo,
-      });
+export async function myAccount(store: Store, userId: string) {
+  const account = await store.getAccount(userId);
+  if (!account) throw new HttpError(401, "Sign in required.", "unauthenticated");
+  const { user, stats, email, endorsed } = account;
+  const score = rankScore({
+    ...countsFrom(stats),
+    endorsements: isPubliclyListed(user) ? account.endorsements : 0,
+    elo: user.elo,
+  });
   const labels = catalogPair(user);
   return {
     login: user.login,
     displayName: user.displayName,
     githubUrl: user.htmlUrl ?? `https://github.com/${user.login}`,
     verified: Boolean(user.verifiedAt),
-    email: email?.email ?? null,
+    email,
     faculty: facultyName(user.facultySlug),
     facultySlug: user.facultySlug,
     program: programName(user.facultySlug, user.programSlug),
@@ -801,5 +740,6 @@ export async function myAccount(store: Store, user: UserRecord, publicAppUrl: st
     elo: user.elo,
     score,
     refreshError: stats?.fetchError ?? null,
+    endorsed,
   };
 }

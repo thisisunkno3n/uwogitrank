@@ -88,6 +88,28 @@ export interface BattleRecord {
   createdAt: string;
 }
 
+/** A listed student with everything a score needs, read in one round trip. */
+export interface BoardEntry {
+  user: UserRecord;
+  stats: GithubStatsRecord | null;
+  endorsements: number;
+  /** The snapshot a period is measured from. Null for all time, or before the first snapshot. */
+  baseline: SnapshotRecord | null;
+}
+
+export interface PublicEntry extends BoardEntry {
+  endorsedByViewer: boolean;
+}
+
+export interface AccountRecord {
+  user: UserRecord;
+  stats: GithubStatsRecord | null;
+  email: string | null;
+  endorsements: number;
+  /** Logins this student endorses. */
+  endorsed: string[];
+}
+
 export function emptyProfileFields(): Pick<
   UserRecord,
   | "secondaryFacultySlug"
@@ -121,6 +143,11 @@ export interface Store {
   getUserByLogin(login: string): Promise<UserRecord | null>;
   listVerifiedUsers(): Promise<UserRecord[]>;
   listPublicUsers(): Promise<UserRecord[]>;
+  /** Every listed student. `windowStart` picks each baseline snapshot; null skips snapshots. */
+  listBoardEntries(windowStart: string | null): Promise<BoardEntry[]>;
+  /** One listed student, or null when the login is unknown or has not finished onboarding. */
+  getPublicEntry(login: string, viewerId: string | null): Promise<PublicEntry | null>;
+  getAccount(userId: string): Promise<AccountRecord | null>;
   listUsersDueForRefresh(today: string, limit: number): Promise<UserRecord[]>;
   countUsersDueForRefresh(today: string): Promise<number>;
   setProfile(userId: string, facultySlug: string, programSlug: string, now: Date): Promise<UserRecord>;
@@ -128,7 +155,6 @@ export interface Store {
   completeOnboarding(userId: string, now: Date): Promise<UserRecord>;
   markVerified(userId: string, email: string, source: "github" | "code", now: Date): Promise<UserRecord>;
   getVerifiedEmail(email: string): Promise<VerifiedEmailRecord | null>;
-  verifiedEmailForUser(userId: string): Promise<VerifiedEmailRecord | null>;
   countCodesSince(userId: string, sinceIso: string): Promise<number>;
   insertVerificationCode(input: {
     userId: string;
@@ -146,14 +172,11 @@ export interface Store {
   }): Promise<CodeStatus>;
   toggleEndorsement(endorserId: string, endorseeId: string, now: Date): Promise<{ endorsed: boolean; count: number }>;
   endorsementCounts(userIds: readonly string[]): Promise<Map<string, number>>;
-  endorsedEndorseeIds(endorserId: string): Promise<Set<string>>;
   getGithubStats(userId: string): Promise<GithubStatsRecord | null>;
-  githubStatsFor(userIds: readonly string[]): Promise<Map<string, GithubStatsRecord>>;
   saveGithubSuccess(stats: GithubStatsRecord): Promise<void>;
   markRefreshFailed(userId: string, fetchedAt: string, message: string): Promise<void>;
   upsertSnapshot(snapshot: SnapshotRecord): Promise<void>;
   listSnapshots(userId: string): Promise<SnapshotRecord[]>;
-  snapshotCandidates(userIds: readonly string[], windowStart: string): Promise<Map<string, SnapshotRecord[]>>;
   recordRefresh(stats: GithubStatsRecord, snapshot: SnapshotRecord): Promise<void>;
   createBattle(input: { voterId: string; leftUserId: string; rightUserId: string; now: Date }): Promise<BattleRecord>;
   getBattle(id: string): Promise<BattleRecord | null>;
