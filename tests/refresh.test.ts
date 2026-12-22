@@ -69,8 +69,9 @@ describe("nightly refresh", () => {
     });
     const body = await started.json();
     expect(body.continued).toBe(true);
-    expect(calls[0]).toBe("http://localhost:3000/api/cron/github-refresh?chain=1");
-    expect(continuationUrl("https://app.example", 1)).toBe("https://app.example/api/cron/github-refresh?chain=1");
+    expect(calls[0]).toBe("http://localhost:3000/lab/uwogitrank/api/cron/github-refresh?chain=1");
+    expect(continuationUrl("https://app.example/lab/uwogitrank", 1)).toBe("https://app.example/lab/uwogitrank/api/cron/github-refresh?chain=1");
+    expect(continuationUrl("https://app.example/lab/uwogitrank/", 1)).toBe("https://app.example/lab/uwogitrank/api/cron/github-refresh?chain=1");
     expect(continuationUrl("http://evil.example", 1)).toBeNull();
     expect(CRON_MAX_CHAIN).toBe(30);
     const capped = await handleCron(new Request("http://localhost:3000/api/cron/github-refresh?chain=30", authed), {
@@ -115,6 +116,6 @@ describe("catalog and schema", () => {
     const vercel = JSON.parse(await readFile(path.join(process.cwd(), "vercel.json"), "utf8")) as {
       crons: { path: string; schedule: string }[];
     };
-    expect(vercel.crons).toEqual([{ path: "/api/cron/github-refresh", schedule: "0 7 * * *" }]);
+    expect(vercel.crons).toEqual([{ path: "/lab/uwogitrank/api/cron/github-refresh", schedule: "0 7 * * *" }]);
   });
 });

@@ -39,7 +39,9 @@ describe("GitHub sign in and one time codes", () => {
     const location = start.headers.get("location") ?? "";
     expect(location).toContain("scope=read%3Auser+user%3Aemail");
     expect(location).not.toContain("secret");
+    expect(new URL(location).searchParams.get("redirect_uri")).toBe("http://localhost:3000/lab/uwogitrank/api/auth/github/callback");
     const setCookie = start.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("Path=/lab/uwogitrank;");
     const state = decodeURIComponent(setCookie.split(";")[0]?.split("=")[1] ?? "");
     const store = new MemoryStore();
     const response = await handleGitHubCallback(
@@ -63,6 +65,7 @@ describe("GitHub sign in and one time codes", () => {
       },
     );
     expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/lab/uwogitrank/signed-in");
     const session = readCookie(new Request("http://localhost/x", { headers: { cookie: response.headers.get("set-cookie") ?? "" } }), SESSION_COOKIE);
     expect(readSession(session ?? "", config.sessionSecret, NOW.getTime())?.uid).toBeTruthy();
     expect((await store.getUserByLogin("octocat"))?.verifiedAt).toBeTruthy();

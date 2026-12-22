@@ -1,3 +1,5 @@
+import { appBaseUrl, BASE_PATH } from "@/basePath";
+
 export interface AppConfig {
   appUrl: string;
   publicAppUrl: string;
@@ -29,21 +31,17 @@ function blankToNull(value: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function stripSlash(value: string): string {
-  return value.replace(/\/+$/, "");
-}
-
 export function isProductionEnv(env: EnvSource): boolean {
   return env.NODE_ENV === "production" || env.VERCEL_ENV === "production";
 }
 
 export function readConfig(env: EnvSource = process.env): AppConfig {
   const production = isProductionEnv(env);
-  const cookiePath = env.COOKIE_PATH?.trim() || "/";
+  const cookiePath = env.COOKIE_PATH?.trim() || BASE_PATH;
   return {
-    appUrl: stripSlash(env.APP_URL?.trim() || "http://localhost:3000"),
-    publicAppUrl: stripSlash(env.PUBLIC_APP_URL?.trim() || "https://felixjeong.com/lab/uwogitrank"),
-    cookiePath: cookiePath.startsWith("/") && !cookiePath.includes(";") && !cookiePath.includes("\n") ? cookiePath : "/",
+    appUrl: appBaseUrl(env.APP_URL?.trim() || "http://localhost:3000"),
+    publicAppUrl: appBaseUrl(env.PUBLIC_APP_URL?.trim() || `https://felixjeong.com${BASE_PATH}`),
+    cookiePath: cookiePath.startsWith("/") && !cookiePath.includes(";") && !cookiePath.includes("\n") ? cookiePath : BASE_PATH,
     sessionSecret: env.SESSION_SECRET?.trim() ?? "",
     codePepper: env.CODE_PEPPER?.trim() ?? "",
     githubClientId: blankToNull(env.GITHUB_CLIENT_ID),

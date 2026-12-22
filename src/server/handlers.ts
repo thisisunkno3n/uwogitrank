@@ -1,3 +1,4 @@
+import { withBasePath } from "@/basePath";
 import type { AppConfig } from "@/config";
 import { clearCookie, readCookie, sessionCookie, stateCookie } from "@/auth/cookies";
 import { createGitHubOAuthClient, type GitHubOAuthClient } from "@/auth/githubOAuth";
@@ -82,7 +83,7 @@ export async function handleGitHubCallback(
   const cookie = readCookie(request, STATE_COOKIE) ?? "";
   const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && readState(cookie, deps.config.sessionSecret, deps.now.getTime());
   if (!stateOk) {
-    return json(400, { error: "bad_state", message: "Sign in expired. Start again at /api/auth/github." });
+    return json(400, { error: "bad_state", message: `Sign in expired. Start again at ${withBasePath("/api/auth/github")}.` });
   }
   const code = url.searchParams.get("code");
   if (!code) return json(400, { error: "missing_code", message: "GitHub did not return a code." });
@@ -92,13 +93,13 @@ export async function handleGitHubCallback(
   try {
     const user = await completeGitHubLogin(deps.store, identity, deps.now);
     const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-    return redirect("/signed-in", [session, clearCookie(deps.config, STATE_COOKIE)]);
+    return redirect(withBasePath("/signed-in"), [session, clearCookie(deps.config, STATE_COOKIE)]);
   } catch (error) {
     if (error instanceof HttpError && error.code === "email_taken") {
       const user = await deps.store.getUserByLogin(identity.login);
       if (user) {
         const session = sessionCookie(deps.config, issueSession(user.id, deps.config.sessionSecret, deps.now.getTime()));
-        return redirect("/signed-in?error=email_taken", [session, clearCookie(deps.config, STATE_COOKIE)]);
+        return redirect(withBasePath("/signed-in?error=email_taken"), [session, clearCookie(deps.config, STATE_COOKIE)]);
       }
     }
     throw error;

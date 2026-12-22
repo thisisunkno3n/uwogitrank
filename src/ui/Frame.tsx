@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { withBasePath } from "@/basePath";
 import { logOut } from "@/ui/api";
+import { SIGN_IN_HREF } from "@/ui/guide";
 import { forgetViewer, useViewer } from "@/ui/viewer";
 
 const LINKS = [
@@ -25,7 +27,7 @@ export function Frame({
       /* The cookie clear is the point. A failed call still sends the user home. */
     }
     forgetViewer();
-    window.location.assign("/");
+    window.location.assign(withBasePath("/"));
   }
 
   const handle = viewer.state === "signedIn" ? viewer.me.login.trim() : "";
@@ -34,13 +36,13 @@ export function Frame({
   return (
     <div className="frame">
       <header className="top">
-        <a className="name" href="/">
+        <a className="name" href={withBasePath("/")}>
           uwo gitrank
         </a>
         <nav className="nav" aria-label="Primary">
           {LINKS.map((link) => (
             <span className="item" key={link.id}>
-              <a href={link.href} aria-current={current === link.id ? "page" : undefined}>
+              <a href={withBasePath(link.href)} aria-current={current === link.id ? "page" : undefined}>
                 {link.label}
               </a>
               <span className="sep" aria-hidden="true">
@@ -60,7 +62,7 @@ export function Frame({
                 {handle.length > 0 ? handle : "logout"}
               </button>
             ) : (
-              <a href="/api/auth/github">login</a>
+              <a href={SIGN_IN_HREF}>login</a>
             )}
           </span>
         </nav>

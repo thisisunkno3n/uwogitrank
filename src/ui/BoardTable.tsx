@@ -1,5 +1,6 @@
 "use client";
 
+import { withBasePath } from "@/basePath";
 import { Avatar } from "@/ui/Avatar";
 import { sameLogin } from "@/ui/board";
 import { formatNum, personName } from "@/ui/format";
@@ -71,7 +72,7 @@ export function BoardTable({
                 <span className="who">
                   <Avatar contributor={row.contributor} size={24} />
                   <span className="who-text">
-                    <a className="clip" href={row.share.path} title={`${name}, @${login}`}>
+                    <a className="clip" href={withBasePath(row.share.path)} title={`${name}, @${login}`}>
                       {name}
                     </a>
                     <span className="handle clip">@{login}</span>

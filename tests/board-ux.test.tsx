@@ -110,7 +110,7 @@ describe("your standing", () => {
     const result = standing({ state: "signedOut" }, rows, false);
     expect(result).toEqual({ kind: "signedOut" });
     const html = renderToStaticMarkup(<StandingCallout standing={result} />);
-    expect(html).toContain('href="/api/auth/github"');
+    expect(html).toContain('href="/lab/uwogitrank/api/auth/github"');
     expect(html).toContain("sign in with github");
     expect(html).toContain("@uwo.ca");
   });
@@ -119,7 +119,7 @@ describe("your standing", () => {
     const result = standing(signedIn(account({ verified: false })), rows, false);
     expect(result).toEqual({ kind: "unverified", login: "alexchen" });
     const html = renderToStaticMarkup(<StandingCallout standing={result} />);
-    expect(html).toContain('href="/signed-in"');
+    expect(html).toContain('href="/lab/uwogitrank/signed-in"');
     expect(html).toContain("Verify your @uwo.ca email");
   });
 
@@ -238,7 +238,7 @@ describe("podium", () => {
     );
     expect(html).toContain('aria-label="top three"');
     expect(html.match(/data-place="\d"/g)).toEqual(['data-place="1"', 'data-place="2"', 'data-place="3"']);
-    expect(html).toContain('href="/u/octocat"');
+    expect(html).toContain('href="/lab/uwogitrank/u/octocat"');
     expect(html).toContain("@octocat");
     expect(html).toContain(">900</span> pts");
     expect(html.match(/aria-current="true"/g)?.length).toBe(1);
@@ -265,7 +265,7 @@ describe("board heading", () => {
     const html = renderToStaticMarkup(<BoardTitle />);
     expect(html).toContain('<h1 class="sheet-title">Western Git Rank</h1>');
     expect(html).not.toContain(">board</h1>");
-    expect(html).toContain('src="/mustang.png"');
+    expect(html).toContain('src="/lab/uwogitrank/mustang.png"');
     expect(html).toContain("Western student GitHub rankings, scored by stars, merged PRs, commits, endorsements, and elo.");
     const css = readFileSync("src/app/gitrank.css", "utf8");
     expect(css).toMatch(/\.title-row \.sheet-title \{\s*line-height: normal;\s*position: relative;\s*top: 0\.5px;/);

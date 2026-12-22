@@ -1,5 +1,6 @@
 "use client";
 
+import { withBasePath } from "@/basePath";
 import { Avatar } from "@/ui/Avatar";
 import { sameLogin } from "@/ui/board";
 import { formatNum, personName } from "@/ui/format";
@@ -29,7 +30,7 @@ export function Podium({
         const place = index + 1;
         return (
           <li key={login} className="spot" data-place={place} aria-current={mine ? "true" : undefined}>
-            <a className="spot-who" href={row.share.path}>
+            <a className="spot-who" href={withBasePath(row.share.path)}>
               <Avatar contributor={row.contributor} size={place === 1 ? 56 : 44} />
               <span className="spot-name">{personName(row.contributor)}</span>
             </a>

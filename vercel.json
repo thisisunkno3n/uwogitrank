@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
-      "path": "/api/cron/github-refresh",
+      "path": "/lab/uwogitrank/api/cron/github-refresh",
       "schedule": "0 7 * * *"
     }
   ]

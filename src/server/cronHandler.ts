@@ -14,7 +14,7 @@ const LOCK_MS = 6 * 60 * 1000;
 export function continuationUrl(appUrl: string, chain: number): string | null {
   let url: URL;
   try {
-    url = new URL("/api/cron/github-refresh", appUrl);
+    url = new URL(`${appUrl.replace(/\/+$/, "")}/api/cron/github-refresh`);
   } catch {
     return null;
   }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { withBasePath } from "@/basePath";
 import { getFaculties, getLeaderboard, toggleEndorse } from "@/ui/api";
 import { emptyKind, filterRows, hasFilters, normalizeQuery, splitPodium, standing } from "@/ui/board";
 import { BoardTable } from "@/ui/BoardTable";
@@ -23,7 +24,7 @@ export function BoardTitle() {
     <>
       <div className="title-row">
         <h1 className="sheet-title">Western Git Rank</h1>
-        <img className="mustang" src="/mustang.png" width={144} height={56} alt="western mustangs" />
+        <img className="mustang" src={withBasePath("/mustang.png")} width={144} height={56} alt="western mustangs" />
       </div>
       <p className="lede">
         Western student GitHub rankings, scored by stars, merged PRs, commits, endorsements, and elo.
@@ -130,7 +131,7 @@ export function BoardScreen() {
             {PERIODS.map((item, index) => (
               <span className="item" key={item.id}>
                 <a
-                  href={boardHref({ period: item.id, faculty, program })}
+                  href={withBasePath(boardHref({ period: item.id, faculty, program }))}
                   aria-current={period === item.id ? "page" : undefined}
                   onClick={(event) => {
                     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;

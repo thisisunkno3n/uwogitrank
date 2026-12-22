@@ -1,3 +1,4 @@
+import { withBasePath } from "@/basePath";
 import { leaderboardPath } from "@/ui/query";
 import type {
   EndorseResult,
@@ -40,7 +41,7 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   if (init?.body && !headers.has("content-type")) headers.set("content-type", "application/json");
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(withBasePath(path), {
       ...init,
       headers,
       cache: "no-store",

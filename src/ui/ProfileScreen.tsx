@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { withBasePath } from "@/basePath";
 import { getLeaderboard, getProfile, toggleEndorse } from "@/ui/api";
 import { findRow, sameLogin } from "@/ui/board";
 import { Frame } from "@/ui/Frame";
@@ -105,7 +106,7 @@ export function ProfileScreen({ login }: { login: string }) {
               ) : (
                 <p>Rank is not available right now.</p>
               )}
-              <a href="/">see the board</a>
+              <a href={withBasePath("/")}>see the board</a>
             </div>
             <dl className="about">
               <div>

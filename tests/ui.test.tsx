@@ -65,7 +65,7 @@ describe("screens", () => {
     expect(html).toContain("endorsed");
     expect(html).toContain(">1280<");
     expect(html).toContain(">9885<");
-    expect(html).toContain('href="/u/octocat"');
+    expect(html).toContain('href="/lab/uwogitrank/u/octocat"');
     expect(html).toContain("https://felixjeong.com/lab/uwogitrank/u/octocat");
   });
 
@@ -75,11 +75,11 @@ describe("screens", () => {
         <p>board</p>
       </Frame>,
     );
-    expect(html).toContain('href="/"');
+    expect(html).toContain('href="/lab/uwogitrank"');
     expect(html).toContain(">board<");
-    expect(html).toContain('href="/signed-in"');
+    expect(html).toContain('href="/lab/uwogitrank/signed-in"');
     expect(html).toContain(">me<");
-    expect(html).toContain('href="/api/auth/github"');
+    expect(html).toContain('href="/lab/uwogitrank/api/auth/github"');
     expect(html).toContain(">login<");
     expect(html).not.toContain("/battle");
     expect(html).not.toContain("sign out");
@@ -108,7 +108,7 @@ describe("portfolio look", () => {
     expect(css).toContain("min(640px, calc(100% - 40px))");
     expect(css).toContain("image-rendering: pixelated");
     const board = readFileSync("src/ui/BoardScreen.tsx", "utf8");
-    expect(board).toContain('src="/mustang.png"');
+    expect(board).toContain('src={withBasePath("/mustang.png")}');
     expect(board).toContain("western mustangs");
     const layout = readFileSync("src/app/layout.tsx", "utf8");
     expect(layout).toContain("https://api.fontshare.com/v2/css?f[]=satoshi@1&display=swap");

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import { withBasePath } from "@/basePath";
 import { ApiError, confirmCode, getFaculties, getLeaderboard, getMe, getProfile, patchMe, requestCode } from "@/ui/api";
 import { findRow } from "@/ui/board";
 import { Frame } from "@/ui/Frame";
@@ -232,7 +233,7 @@ export function AccountScreen() {
                 ) : (
                   <p>You are verified. Your rank appears once the board loads.</p>
                 )}
-                <a href={`/u/${me.login}`}>public profile</a>
+                <a href={withBasePath(`/u/${me.login}`)}>public profile</a>
               </div>
             ) : null}
 

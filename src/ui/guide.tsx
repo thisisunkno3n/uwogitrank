@@ -1,9 +1,10 @@
+import { withBasePath } from "@/basePath";
 import type { EmptyKind, Standing } from "@/ui/board";
 import { formatNum } from "@/ui/format";
 import { scoreLines, type ScoreLine } from "@/ui/scoring";
 import type { ScoreBreakdown as Breakdown } from "@/ui/types";
 
-export const SIGN_IN_HREF = "/api/auth/github";
+export const SIGN_IN_HREF = withBasePath("/api/auth/github");
 
 const ZERO: Breakdown = {
   stars: 0,
@@ -49,7 +50,7 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
         <p>
           Signed in as {standing.login}. Verify your @uwo.ca email to appear on the board.
         </p>
-        <a className="cta" href="/signed-in">
+        <a className="cta" href={withBasePath("/signed-in")}>
           verify on me
         </a>
       </div>
@@ -59,7 +60,7 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
     return (
       <div className="callout" data-kind="outside">
         <p>{standing.filtered ? "You are not in this view." : "You do not appear on this board yet."}</p>
-        {standing.filtered ? <a href="/">show everyone</a> : <a href="/signed-in">check me</a>}
+        {standing.filtered ? <a href={withBasePath("/")}>show everyone</a> : <a href={withBasePath("/signed-in")}>check me</a>}
       </div>
     );
   }
@@ -72,7 +73,7 @@ export function StandingCallout({ standing }: { standing: Standing | null }) {
           of {standing.total} {standing.total === 1 ? "student" : "students"}, score {formatNum(standing.score)}
         </span>
       </p>
-      <a href="/signed-in">see your breakdown</a>
+      <a href={withBasePath("/signed-in")}>see your breakdown</a>
     </div>
   );
 }
@@ -112,7 +113,7 @@ export function EmptyState({ kind, query }: { kind: EmptyKind; query: string }) 
   if (kind === "filters") {
     return (
       <p className="note empty" role="status">
-        No students match these filters. <a href="/">show everyone</a>
+        No students match these filters. <a href={withBasePath("/")}>show everyone</a>
       </p>
     );
   }
