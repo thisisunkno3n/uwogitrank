@@ -81,9 +81,12 @@ Unverified accounts cannot appear on the leaderboard, endorse, or vote.
 
 | Path | What you see |
 | --- | --- |
-| `/` | Western Git Rank, laid out like the UW GitRank leaderboard. A one line explainer sits under the heading, then period and faculty filters and a search by name or handle. The top three stand on a podium (drawn 2, 1, 3) with name, handle, points, endorsements, and share. The list starts at rank 4: rank, student with handle, program, endorsements, elo, score, share. A search drops the podium so every match is in the list with its real rank. Signed out, a callout offers sign in with GitHub. Signed in and verified, it shows your rank in the current view and marks you on the podium or in the list. "How scores work" opens the formula. Column headers explain themselves on hover. Names open the profile. |
-| `/signed-in` | Me. GitHub OAuth lands here. Shows your all time rank, the three steps to join (sign in, verify a @uwo.ca email, pick faculty and program), and a breakdown of each score part. Signed out, it explains the steps and offers sign in with GitHub. |
-| `/u/{login}` | Profile with rank and the same score breakdown. This is the share path. |
+| `/` | Landing page. The mustang, the name, a one line pitch, and two buttons: Join the Leaderboard and View Leaderboard. Old links with filters (`/?period=7d`) redirect to `/leaderboard`. |
+| `/leaderboard` | Period and faculty filters and a search by name or handle. The top three stand on a podium (drawn 2, 1, 3). The list starts at rank 4. A search drops the podium so every match is in the list with its real rank. A verified student also sees their own rank in the current view. |
+| `/join` | Onboarding in three steps: Western Email, Connect GitHub, Your Profile. GitHub OAuth returns here. If GitHub already lists the student's verified `@uwo.ca` address, the code is skipped. Otherwise a 6 digit code goes to the email from step 1. Only the program is required in step 3. |
+| `/signed-in` | The profile editor: photo, name, alias, program, and links. If onboarding is not finished, a banner links to the next step on `/join`. A plain log in lands here. |
+| `/u/{login}` | Public profile with rank, programs, GitHub stats, links, and the score breakdown. This is the share path. |
+| `/how-scores-work` | The formula, the periods, and who is ranked. |
 
 Empty and loading states say what is happening. The UI never fills in sample students.
 
@@ -169,7 +172,7 @@ npm run typecheck
 npm run build
 ```
 
-`npm test` covers the score formula, ELO, endorsements, snapshot deltas, sign-in, the cron guard, the GitHub response parser, and the base path helpers. None of those tests open a network connection. `npm run typecheck` generates the Next.js route types, then runs `tsc`.
+`npm test` covers the score formula, ELO, endorsements, snapshot deltas, sign-in, the cron guard, the GitHub response parser, the base path helpers, and the screens and onboarding rules. None of those tests open a network connection. `npm run typecheck` generates the Next.js route types, then runs `tsc`.
 
 ## Local development
 
