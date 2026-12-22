@@ -115,7 +115,7 @@ export function ProfileScreen({ login }: { login: string }) {
               </div>
               <div>
                 <dt>program</dt>
-                <dd>{orUnset(profile.program?.name)}</dd>
+                <dd>{orUnset(profile.programLabel ?? profile.program?.name)}</dd>
               </div>
             </dl>
             <h2 className="sub">score</h2>

@@ -1,7 +1,9 @@
 import { updateElo } from "@/domain/elo";
 import { HttpError } from "@/domain/http";
 import {
+  dualDegreeLabel,
   facultyName,
+  parseProgramId,
   programExists,
   programName,
   resolveFaculty,
@@ -9,6 +11,19 @@ import {
   type FacultyInfo,
   type ProgramInfo,
 } from "@/domain/faculties";
+import { findProgramMatchById } from "@/domain/programSearch";
+import {
+  effectiveAvatarUrl,
+  effectiveDisplayName,
+  normalizeAlias,
+  normalizeAvatarUrl,
+  normalizeFullName,
+  normalizeLinkedinUrl,
+  normalizeWebsiteUrl,
+  normalizeXUrl,
+  onboardingState,
+  parseDisplayPreference,
+} from "@/domain/profile";
 import { utcDate } from "@/domain/dates";
 import { CODE_MAX_ATTEMPTS, CODE_TTL_MS, type CodeStatus } from "@/domain/codes";
 import { normalizeUwoEmail } from "@/domain/emailAddress";
@@ -16,7 +31,7 @@ import { pickPair } from "@/domain/pair";
 import { parsePeriod, periodScore, type Period } from "@/domain/periods";
 import { rankScore, type ScoreParts } from "@/domain/score";
 import { StoreError } from "@/db/errors";
-import type { GithubStatsRecord, Store, UserRecord } from "@/db/types";
+import type { GithubStatsRecord, ProfilePatch, Store, UserRecord } from "@/db/types";
 import { pickVerifiedUwoEmail } from "@/auth/uwoEmail";
 import { generateNumericCode, hashVerificationCode } from "@/auth/tokens";
 import type { GitHubIdentity } from "@/auth/githubOAuth";
@@ -174,6 +189,25 @@ export async function confirmVerificationCode(input: {
   return { ok: true, verified: true };
 }
 
+function resolveCatalogPair(facultyInput: string, programInput: string): { faculty: FacultyInfo; program: ProgramInfo } {
+  const faculty = resolveFaculty(facultyInput);
+  if (!faculty) throw new HttpError(400, "Unknown faculty.", "bad_faculty");
+  const program = resolveProgram(faculty, programInput);
+  if (!program) throw new HttpError(400, "Unknown program for that faculty. Choose Other if yours is not listed.", "bad_program");
+  return { faculty, program };
+}
+
+function pairsDiffer(
+  facultySlug: string | null,
+  programSlug: string | null,
+  secondaryFacultySlug: string | null,
+  secondaryProgramSlug: string | null,
+): boolean {
+  if (!secondaryFacultySlug && !secondaryProgramSlug) return true;
+  if (!secondaryFacultySlug || !secondaryProgramSlug) return false;
+  return facultySlug !== secondaryFacultySlug || programSlug !== secondaryProgramSlug;
+}
+
 export async function updateProfile(
   store: Store,
   userId: string,
@@ -181,17 +215,149 @@ export async function updateProfile(
   programInput: string,
   now: Date,
 ): Promise<UserRecord> {
-  const user = await verifiedUser(store, userId);
-  const faculty = resolveFaculty(facultyInput);
-  if (!faculty) throw new HttpError(400, "Unknown faculty.", "bad_faculty");
-  const program = resolveProgram(faculty, programInput);
-  if (!program) throw new HttpError(400, "Unknown program for that faculty. Choose Other if yours is not listed.", "bad_program");
+  return updateMyProfile(store, userId, { faculty: facultyInput, program: programInput }, now);
+}
+
+export interface ProfileUpdateInput {
+  faculty?: unknown;
+  program?: unknown;
+  secondaryFaculty?: unknown;
+  secondaryProgram?: unknown;
+  programId?: unknown;
+  fullName?: unknown;
+  alias?: unknown;
+  displayPreference?: unknown;
+  xUrl?: unknown;
+  linkedinUrl?: unknown;
+  websiteUrl?: unknown;
+  customAvatarUrl?: unknown;
+}
+
+function optionalString(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new HttpError(400, `${field} must be a string.`, "bad_json");
+  return value;
+}
+
+export async function updateMyProfile(
+  store: Store,
+  userId: string,
+  body: ProfileUpdateInput,
+  now: Date,
+): Promise<UserRecord> {
+  const user = await store.getUserById(userId);
+  if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
+  const patch: ProfilePatch = {};
+
+  const programId = optionalString(body.programId, "programId");
+  if (programId !== undefined) {
+    if (!programId.trim()) throw new HttpError(400, "Unknown program.", "bad_program");
+    const match = findProgramMatchById(programId) ?? (() => {
+      const parsed = parseProgramId(programId);
+      if (!parsed) return null;
+      return findProgramMatchById(
+        parsed.secondaryFacultySlug && parsed.secondaryProgramSlug
+          ? `${parsed.facultySlug}:${parsed.programSlug}+${parsed.secondaryFacultySlug}:${parsed.secondaryProgramSlug}`
+          : `${parsed.facultySlug}:${parsed.programSlug}`,
+      );
+    })();
+    if (!match) throw new HttpError(400, "Unknown program.", "bad_program");
+    patch.facultySlug = match.facultySlug;
+    patch.programSlug = match.programSlug;
+    patch.secondaryFacultySlug = match.secondaryFacultySlug ?? null;
+    patch.secondaryProgramSlug = match.secondaryProgramSlug ?? null;
+  }
+
+  const facultyInput = optionalString(body.faculty, "faculty");
+  const programInput = optionalString(body.program, "program");
+  if ((facultyInput !== undefined) !== (programInput !== undefined) && programId === undefined) {
+    throw new HttpError(400, "Send faculty and program together.", "bad_json");
+  }
+  if (facultyInput !== undefined && programInput !== undefined) {
+    const resolved = resolveCatalogPair(facultyInput, programInput);
+    patch.facultySlug = resolved.faculty.slug;
+    patch.programSlug = resolved.program.slug;
+  }
+
+  const secondaryFacultyInput = optionalString(body.secondaryFaculty, "secondaryFaculty");
+  const secondaryProgramInput = optionalString(body.secondaryProgram, "secondaryProgram");
+  if (secondaryFacultyInput !== undefined || secondaryProgramInput !== undefined) {
+    const facultyValue = secondaryFacultyInput ?? "";
+    const programValue = secondaryProgramInput ?? "";
+    if (!facultyValue.trim() && !programValue.trim()) {
+      patch.secondaryFacultySlug = null;
+      patch.secondaryProgramSlug = null;
+    } else {
+      if (!facultyValue.trim() || !programValue.trim()) {
+        throw new HttpError(400, "Send secondaryFaculty and secondaryProgram together.", "bad_secondary");
+      }
+      const resolved = resolveCatalogPair(facultyValue, programValue);
+      patch.secondaryFacultySlug = resolved.faculty.slug;
+      patch.secondaryProgramSlug = resolved.program.slug;
+    }
+  }
+
+  const fullName = optionalString(body.fullName, "fullName");
+  if (fullName !== undefined) patch.fullName = normalizeFullName(fullName);
+  const alias = optionalString(body.alias, "alias");
+  if (alias !== undefined) patch.alias = normalizeAlias(alias);
+  const displayPreference = optionalString(body.displayPreference, "displayPreference");
+  if (displayPreference !== undefined) patch.displayPreference = parseDisplayPreference(displayPreference);
+  const xUrl = optionalString(body.xUrl, "xUrl");
+  if (xUrl !== undefined) patch.xUrl = normalizeXUrl(xUrl);
+  const linkedinUrl = optionalString(body.linkedinUrl, "linkedinUrl");
+  if (linkedinUrl !== undefined) patch.linkedinUrl = normalizeLinkedinUrl(linkedinUrl);
+  const websiteUrl = optionalString(body.websiteUrl, "websiteUrl");
+  if (websiteUrl !== undefined) patch.websiteUrl = normalizeWebsiteUrl(websiteUrl);
+  const customAvatarUrl = optionalString(body.customAvatarUrl, "customAvatarUrl");
+  if (customAvatarUrl !== undefined) patch.customAvatarUrl = normalizeAvatarUrl(customAvatarUrl);
+
+  if (Object.keys(patch).length === 0) {
+    throw new HttpError(400, "Send at least one profile field.", "bad_json");
+  }
+
+  const nextFaculty = patch.facultySlug !== undefined ? patch.facultySlug : user.facultySlug;
+  const nextProgram = patch.programSlug !== undefined ? patch.programSlug : user.programSlug;
+  const nextSecondaryFaculty =
+    patch.secondaryFacultySlug !== undefined ? patch.secondaryFacultySlug : user.secondaryFacultySlug;
+  const nextSecondaryProgram =
+    patch.secondaryProgramSlug !== undefined ? patch.secondaryProgramSlug : user.secondaryProgramSlug;
+  if (!pairsDiffer(nextFaculty, nextProgram, nextSecondaryFaculty, nextSecondaryProgram)) {
+    throw new HttpError(400, "The secondary program must be different from the primary program.", "bad_secondary");
+  }
+  if ((nextSecondaryFaculty && !nextSecondaryProgram) || (!nextSecondaryFaculty && nextSecondaryProgram)) {
+    throw new HttpError(400, "Send secondaryFaculty and secondaryProgram together.", "bad_secondary");
+  }
+
   try {
-    return await store.setProfile(user.id, faculty.slug, program.slug, now);
+    return await store.updateProfile(user.id, patch, now);
   } catch (error) {
     if (error instanceof StoreError) throw mapStoreError(error);
     throw error;
   }
+}
+
+export async function completeOnboarding(store: Store, userId: string, now: Date): Promise<UserRecord> {
+  const user = await store.getUserById(userId);
+  if (!user) throw new HttpError(401, "Sign in required.", "unauthenticated");
+  if (!user.verifiedAt) throw new HttpError(403, "Verify a @uwo.ca email first.", "unverified");
+  if (!user.facultySlug || !user.programSlug) {
+    throw new HttpError(400, "Pick a faculty and program before finishing onboarding.", "profile_incomplete");
+  }
+  try {
+    return await store.completeOnboarding(user.id, now);
+  } catch (error) {
+    if (error instanceof StoreError) throw mapStoreError(error);
+    throw error;
+  }
+}
+
+export async function requestPendingEmail(store: Store, rawEmail: string): Promise<string> {
+  const email = normalizeUwoEmail(rawEmail);
+  if (!email) throw new HttpError(400, "Use a @uwo.ca email.", "not_uwo");
+  const taken = await store.getVerifiedEmail(email);
+  if (taken) throw new HttpError(409, "That email is already verified.", "email_taken");
+  return email;
 }
 
 export interface ContributorJson {
@@ -206,6 +372,12 @@ export interface LeaderboardRow {
   contributor: ContributorJson;
   faculty: { slug: string; name: string } | null;
   program: { slug: string; name: string } | null;
+  secondaryFaculty: { slug: string; name: string } | null;
+  secondaryProgram: { slug: string; name: string } | null;
+  programLabel: string | null;
+  xUrl: string | null;
+  linkedinUrl: string | null;
+  websiteUrl: string | null;
   endorse: { count: number; endorsedByMe: boolean };
   elo: number;
   score: number;
@@ -216,26 +388,57 @@ export interface LeaderboardRow {
 function contributorOf(user: UserRecord): ContributorJson {
   return {
     login: user.login,
-    displayName: user.displayName,
-    avatarUrl: user.avatarUrl,
+    displayName: effectiveDisplayName(user),
+    avatarUrl: effectiveAvatarUrl(user),
     githubUrl: user.htmlUrl ?? `https://github.com/${user.login}`,
+  };
+}
+
+function namedPair(
+  facultySlug: string | null,
+  programSlug: string | null,
+): { faculty: { slug: string; name: string } | null; program: { slug: string; name: string } | null } {
+  const faculty = facultySlug ? resolveFaculty(facultySlug) : null;
+  const program = faculty && programSlug ? resolveProgram(faculty, programSlug) : null;
+  return {
+    faculty: faculty
+      ? { slug: faculty.slug, name: faculty.name }
+      : facultySlug
+        ? { slug: facultySlug, name: facultyName(facultySlug) ?? facultySlug }
+        : null,
+    program: program
+      ? { slug: program.slug, name: program.name }
+      : programSlug
+        ? { slug: programSlug, name: programName(facultySlug, programSlug) ?? programSlug }
+        : null,
   };
 }
 
 function catalogPair(user: UserRecord): {
   faculty: { slug: string; name: string } | null;
   program: { slug: string; name: string } | null;
+  secondaryFaculty: { slug: string; name: string } | null;
+  secondaryProgram: { slug: string; name: string } | null;
+  programLabel: string | null;
 } {
-  const faculty = user.facultySlug ? resolveFaculty(user.facultySlug) : null;
-  const program = faculty && user.programSlug ? resolveProgram(faculty, user.programSlug) : null;
+  const primary = namedPair(user.facultySlug, user.programSlug);
+  const secondary = namedPair(user.secondaryFacultySlug, user.secondaryProgramSlug);
   return {
-    faculty: faculty ? { slug: faculty.slug, name: faculty.name } : user.facultySlug ? { slug: user.facultySlug, name: facultyName(user.facultySlug) ?? user.facultySlug } : null,
-    program: program
-      ? { slug: program.slug, name: program.name }
-      : user.programSlug
-        ? { slug: user.programSlug, name: programName(user.facultySlug, user.programSlug) ?? user.programSlug }
-        : null,
+    faculty: primary.faculty,
+    program: primary.program,
+    secondaryFaculty: secondary.faculty,
+    secondaryProgram: secondary.program,
+    programLabel: dualDegreeLabel(
+      user.facultySlug,
+      user.programSlug,
+      user.secondaryFacultySlug,
+      user.secondaryProgramSlug,
+    ),
   };
+}
+
+function socialsOf(user: UserRecord): { xUrl: string | null; linkedinUrl: string | null; websiteUrl: string | null } {
+  return { xUrl: user.xUrl, linkedinUrl: user.linkedinUrl, websiteUrl: user.websiteUrl };
 }
 
 function countsFrom(stats: GithubStatsRecord | undefined): Pick<ScoreParts, "stars" | "mergedPrs" | "commits"> {
@@ -249,16 +452,24 @@ function userMatches(
   program: ProgramInfo | null,
   programQuery: string | null,
 ): boolean {
-  if (faculty && user.facultySlug !== faculty.slug) return false;
-  if (program && user.programSlug !== program.slug) return false;
+  const facultySlugs = [user.facultySlug, user.secondaryFacultySlug].filter((slug): slug is string => Boolean(slug));
+  const programSlugs = [user.programSlug, user.secondaryProgramSlug].filter((slug): slug is string => Boolean(slug));
+  if (faculty && !facultySlugs.includes(faculty.slug)) return false;
+  if (program && !programSlugs.includes(program.slug)) return false;
   if (!program && programQuery) {
-    if (!user.facultySlug || !user.programSlug) return false;
-    const userFaculty = resolveFaculty(user.facultySlug);
-    if (!userFaculty) return false;
-    const userProgram = resolveProgram(userFaculty, user.programSlug);
-    if (!userProgram) return false;
     const key = programQuery.trim().toLowerCase();
-    return userProgram.slug === key || userProgram.name.toLowerCase() === key;
+    const pairs: Array<{ facultySlug: string; programSlug: string }> = [];
+    if (user.facultySlug && user.programSlug) pairs.push({ facultySlug: user.facultySlug, programSlug: user.programSlug });
+    if (user.secondaryFacultySlug && user.secondaryProgramSlug) {
+      pairs.push({ facultySlug: user.secondaryFacultySlug, programSlug: user.secondaryProgramSlug });
+    }
+    return pairs.some((pair) => {
+      const userFaculty = resolveFaculty(pair.facultySlug);
+      if (!userFaculty) return pair.programSlug === key;
+      const userProgram = resolveProgram(userFaculty, pair.programSlug);
+      if (!userProgram) return pair.programSlug === key;
+      return userProgram.slug === key || userProgram.name.toLowerCase() === key;
+    });
   }
   return true;
 }
@@ -326,6 +537,10 @@ export async function buildLeaderboard(input: {
       contributor: contributorOf(user),
       faculty: labels.faculty,
       program: labels.program,
+      secondaryFaculty: labels.secondaryFaculty,
+      secondaryProgram: labels.secondaryProgram,
+      programLabel: labels.programLabel,
+      ...socialsOf(user),
       endorse: { count: current.endorsements, endorsedByMe: endorsed.has(user.id) },
       elo: user.elo,
       score: scored.score,
@@ -391,6 +606,10 @@ async function scoreUser(input: {
     contributor: contributorOf(input.user),
     faculty: labels.faculty,
     program: labels.program,
+    secondaryFaculty: labels.secondaryFaculty,
+    secondaryProgram: labels.secondaryProgram,
+    programLabel: labels.programLabel,
+    ...socialsOf(input.user),
     endorse: { count: endorsementCount, endorsedByMe: endorsed.has(input.user.id) },
     elo: input.user.elo,
     score: scored.score,
@@ -542,6 +761,7 @@ export async function myAccount(store: Store, user: UserRecord, publicAppUrl: st
         endorsements: 0,
         elo: user.elo,
       });
+  const labels = catalogPair(user);
   return {
     login: user.login,
     displayName: user.displayName,
@@ -552,6 +772,23 @@ export async function myAccount(store: Store, user: UserRecord, publicAppUrl: st
     facultySlug: user.facultySlug,
     program: programName(user.facultySlug, user.programSlug),
     programSlug: user.programSlug,
+    secondaryFaculty: labels.secondaryFaculty?.name ?? null,
+    secondaryFacultySlug: user.secondaryFacultySlug,
+    secondaryProgram: labels.secondaryProgram?.name ?? null,
+    secondaryProgramSlug: user.secondaryProgramSlug,
+    programLabel: labels.programLabel,
+    fullName: user.fullName,
+    alias: user.alias,
+    displayPreference: user.displayPreference,
+    xUrl: user.xUrl,
+    linkedinUrl: user.linkedinUrl,
+    websiteUrl: user.websiteUrl,
+    customAvatarUrl: user.customAvatarUrl,
+    avatarUrl: user.avatarUrl,
+    effectiveDisplayName: effectiveDisplayName(user),
+    effectiveAvatarUrl: effectiveAvatarUrl(user),
+    onboardingCompletedAt: user.onboardingCompletedAt,
+    onboarding: onboardingState(user),
     elo: user.elo,
     score,
     refreshError: stats?.fetchError ?? null,

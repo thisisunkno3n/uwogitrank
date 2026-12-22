@@ -94,16 +94,22 @@ Empty and loading states say what is happening. The UI never fills in sample stu
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness, no database. |
-| GET | `/api/faculties` | Faculty and program starter list. |
-| GET | `/api/auth/github` | Redirect to GitHub. |
+| GET | `/api/faculties` | Faculty and program catalog. |
+| GET | `/api/programs/search?q=` | Autocomplete programs and dual degrees. |
+| POST | `/api/onboarding/email` | Body `{"email":"you@uwo.ca"}`. Sets a 15 minute pending-email cookie. |
+| GET | `/api/auth/github` | Redirect to GitHub. Optional `?next=/join`. |
 | GET | `/api/auth/github/callback` | Finish OAuth and set the session cookie. |
 | POST | `/api/auth/logout` | Clear the session cookie. |
 | POST | `/api/auth/verify/request` | Body `{"email":"you@uwo.ca"}`. |
 | POST | `/api/auth/verify/confirm` | Body `{"email":"you@uwo.ca","code":"123456"}`. |
-| GET | `/api/me` | The signed-in student. |
-| PATCH | `/api/me` | Body `{"faculty":"science","program":"computer-science"}`. |
-| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. |
+| GET | `/api/me` | The signed-in student, including onboarding state. |
+| PATCH | `/api/me` | Profile fields. `{ faculty, program }` still works. |
+| POST | `/api/me/onboarding/complete` | Marks onboarding complete after verification and a primary program. |
+| POST | `/api/me/avatar` | PNG/JPEG/WebP up to 1 MB. Needs `SUPABASE_SERVICE_ROLE_KEY`. |
+| DELETE | `/api/me/avatar` | Clears `custom_avatar_url`. |
+| GET | `/api/leaderboard` | Query `period`, `faculty`, `program`. Filters match primary or secondary. |
 | GET | `/api/profiles/{login}` | Public profile JSON. |
+| GET | `/api/users/{login}` | Same public profile JSON. |
 | POST | `/api/profiles/{login}/endorse` | Toggle an endorsement. |
 | POST | `/api/battles` | Two random profiles, excluding the voter. |
 | GET | `/api/battles/{id}` | That pair. |
@@ -116,17 +122,17 @@ Battle rules: the voter must be a verified student, must not be one of the two p
 
 ## Faculties
 
-The starting list is in [`data/faculties.json`](data/faculties.json). It is editable data, not a full Western program catalog. Add a short program there when you need one. Every faculty includes Other.
+The catalog is in [`data/faculties.json`](data/faculties.json). It lists Western faculties and programs used by Git Rank, with aliases for autocomplete. Dual degrees such as Computer Science + HBA are first-class search results. Every faculty includes Other.
 
-Computer Science is under Science. Software Engineering is under Engineering because Western offers that program there. The other names are a short starter set (English, HBA, Medicine, and so on), not the academic calendar.
+Computer Science is under Science. Software Engineering is under Engineering because Western offers that program there.
 
 ## Data
 
-SQL for Supabase Postgres (free tier) lives in [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql). Run that file once in the Supabase SQL editor. The app does not apply migrations, and nothing in this repo connects to a remote database.
+SQL for Supabase Postgres (free tier) lives in [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql). Then run [`supabase/migrations/20261222180000_profile_onboarding.sql`](supabase/migrations/20261222180000_profile_onboarding.sql). The second file is safe to re-run. The app does not apply migrations, and nothing in this repo connects to a remote database.
 
 Row level security is enabled and there are no policies. The anon key cannot read or write these tables. Do not turn row level security off, and do not add a policy for `anon`. The app uses `DATABASE_URL` (the database owner connection), which bypasses row level security. Use the transaction pooler (port 6543). The client disables prepared statements so that pooler works.
 
-The anon key and the service role key are not used. Do not put either in git, and do not put either in a `NEXT_PUBLIC_` variable.
+The anon key is not used. `SUPABASE_SERVICE_ROLE_KEY` is optional and server-only: set it with `SUPABASE_URL` to upload profile photos to the public `avatars` bucket. If it is unset, `POST /api/me/avatar` returns 501 and the student can keep a GitHub photo or paste an https URL. Do not put the service role key in git, and do not put it in a `NEXT_PUBLIC_` variable.
 
 Tests use an in-memory store. They do not need Postgres, Supabase, GitHub, or a network connection.
 
@@ -201,7 +207,7 @@ Put it in `GITHUB_TOKEN`. The cron route sends it only as a Bearer token to `api
 
 ### 3. Supabase project, and where the URL and keys go
 
-Use a free Supabase project. In the SQL editor, run [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql) once.
+Use a free Supabase project. In the SQL editor, run [`supabase/migrations/20261212120000_init.sql`](supabase/migrations/20261212120000_init.sql) once, then [`supabase/migrations/20261222180000_profile_onboarding.sql`](supabase/migrations/20261222180000_profile_onboarding.sql).
 
 In the Vercel project's server environment:
 

@@ -7,8 +7,10 @@ import { pairKey } from "@/domain/pair";
 import { isUniqueViolation, StoreError } from "@/db/errors";
 import type {
   BattleRecord,
+  DisplayPreference,
   GithubIdentityInput,
   GithubStatsRecord,
+  ProfilePatch,
   SnapshotRecord,
   Store,
   UserRecord,
@@ -27,6 +29,16 @@ interface UserRow {
   html_url: string | null;
   faculty_slug: string | null;
   program_slug: string | null;
+  secondary_faculty_slug?: string | null;
+  secondary_program_slug?: string | null;
+  full_name?: string | null;
+  alias?: string | null;
+  display_preference?: string | null;
+  x_url?: string | null;
+  linkedin_url?: string | null;
+  website_url?: string | null;
+  custom_avatar_url?: string | null;
+  onboarding_completed_at?: Date | string | null;
   elo: number;
   verified_at: Date | string | null;
   created_at: Date | string;
@@ -98,6 +110,10 @@ function asDateOnly(value: Date | string): string {
   return `${year}-${month}-${day}`;
 }
 
+function asPreference(value: string | null | undefined): DisplayPreference {
+  return value === "alias" ? "alias" : "name";
+}
+
 function mapUser(row: UserRow): UserRecord {
   return {
     id: row.id,
@@ -108,6 +124,16 @@ function mapUser(row: UserRow): UserRecord {
     htmlUrl: row.html_url,
     facultySlug: row.faculty_slug,
     programSlug: row.program_slug,
+    secondaryFacultySlug: row.secondary_faculty_slug ?? null,
+    secondaryProgramSlug: row.secondary_program_slug ?? null,
+    fullName: row.full_name ?? null,
+    alias: row.alias ?? null,
+    displayPreference: asPreference(row.display_preference),
+    xUrl: row.x_url ?? null,
+    linkedinUrl: row.linkedin_url ?? null,
+    websiteUrl: row.website_url ?? null,
+    customAvatarUrl: row.custom_avatar_url ?? null,
+    onboardingCompletedAt: asIso(row.onboarding_completed_at ?? null),
     elo: Number(row.elo),
     verifiedAt: asIso(row.verified_at),
     createdAt: asIso(row.created_at) ?? new Date(0).toISOString(),
@@ -295,11 +321,54 @@ export class PostgresStore implements Store {
   }
 
   async setProfile(userId: string, facultySlug: string, programSlug: string, now: Date): Promise<UserRecord> {
+    return this.updateProfile(userId, { facultySlug, programSlug }, now);
+  }
+
+  async updateProfile(userId: string, patch: ProfilePatch, now: Date): Promise<UserRecord> {
+    const current = await this.getUserById(userId);
+    if (!current) throw new StoreError("not_found");
+    const next = {
+      facultySlug: patch.facultySlug !== undefined ? patch.facultySlug : current.facultySlug,
+      programSlug: patch.programSlug !== undefined ? patch.programSlug : current.programSlug,
+      secondaryFacultySlug:
+        patch.secondaryFacultySlug !== undefined ? patch.secondaryFacultySlug : current.secondaryFacultySlug,
+      secondaryProgramSlug:
+        patch.secondaryProgramSlug !== undefined ? patch.secondaryProgramSlug : current.secondaryProgramSlug,
+      fullName: patch.fullName !== undefined ? patch.fullName : current.fullName,
+      alias: patch.alias !== undefined ? patch.alias : current.alias,
+      displayPreference: patch.displayPreference !== undefined ? patch.displayPreference : current.displayPreference,
+      xUrl: patch.xUrl !== undefined ? patch.xUrl : current.xUrl,
+      linkedinUrl: patch.linkedinUrl !== undefined ? patch.linkedinUrl : current.linkedinUrl,
+      websiteUrl: patch.websiteUrl !== undefined ? patch.websiteUrl : current.websiteUrl,
+      customAvatarUrl: patch.customAvatarUrl !== undefined ? patch.customAvatarUrl : current.customAvatarUrl,
+    };
     const [row] = await this.sql<UserRow[]>`
       update users
-      set faculty_slug = ${facultySlug},
-          program_slug = ${programSlug},
+      set faculty_slug = ${next.facultySlug},
+          program_slug = ${next.programSlug},
+          secondary_faculty_slug = ${next.secondaryFacultySlug},
+          secondary_program_slug = ${next.secondaryProgramSlug},
+          full_name = ${next.fullName},
+          alias = ${next.alias},
+          display_preference = ${next.displayPreference},
+          x_url = ${next.xUrl},
+          linkedin_url = ${next.linkedinUrl},
+          website_url = ${next.websiteUrl},
+          custom_avatar_url = ${next.customAvatarUrl},
           updated_at = ${now.toISOString()}::timestamptz
+      where id = ${userId}::uuid
+      returning *
+    `;
+    if (!row) throw new StoreError("not_found");
+    return mapUser(row);
+  }
+
+  async completeOnboarding(userId: string, now: Date): Promise<UserRecord> {
+    const stamp = now.toISOString();
+    const [row] = await this.sql<UserRow[]>`
+      update users
+      set onboarding_completed_at = coalesce(onboarding_completed_at, ${stamp}::timestamptz),
+          updated_at = ${stamp}::timestamptz
       where id = ${userId}::uuid
       returning *
     `;

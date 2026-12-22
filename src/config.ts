@@ -13,6 +13,7 @@ export interface AppConfig {
   databaseUrl: string | null;
   databaseSsl: "require" | "disable";
   supabaseUrl: string | null;
+  supabaseServiceRoleKey: string | null;
   emailProvider: string | null;
   resendApiKey: string | null;
   resendFrom: string | null;
@@ -51,6 +52,7 @@ export function readConfig(env: EnvSource = process.env): AppConfig {
     databaseUrl: blankToNull(env.DATABASE_URL),
     databaseSsl: env.DATABASE_SSL === "disable" ? "disable" : "require",
     supabaseUrl: blankToNull(env.SUPABASE_URL),
+    supabaseServiceRoleKey: blankToNull(env.SUPABASE_SERVICE_ROLE_KEY),
     emailProvider: blankToNull(env.EMAIL_PROVIDER)?.toLowerCase() ?? null,
     resendApiKey: blankToNull(env.RESEND_API_KEY),
     resendFrom: blankToNull(env.RESEND_FROM),

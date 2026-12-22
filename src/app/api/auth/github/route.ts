@@ -5,9 +5,9 @@ import { respond } from "@/server/respond";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export function GET() {
+export function GET(request: Request) {
   try {
-    return handleGitHubStart(readConfig(), new Date());
+    return handleGitHubStart(readConfig(), new Date(), request);
   } catch (error) {
     return respond(error);
   }

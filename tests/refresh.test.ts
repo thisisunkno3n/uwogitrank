@@ -86,7 +86,7 @@ describe("catalog and schema", () => {
   it("puts Computer Science under Science and keeps the starter list short", () => {
     const names = listFaculties().map((faculty) => faculty.name);
     expect(names).toEqual([
-      "Arts and Humanities",
+      "Arts & Humanities",
       "Education",
       "Engineering",
       "Health Sciences",
@@ -94,6 +94,7 @@ describe("catalog and schema", () => {
       "Ivey Business School",
       "Law",
       "Music",
+      "Nursing",
       "Schulich School of Medicine and Dentistry",
       "Science",
       "Social Science",
@@ -113,6 +114,14 @@ describe("catalog and schema", () => {
     expect(sql).toContain("elo integer not null default 1200");
     expect(sql).toContain("primary key (user_id, captured_on)");
     expect(sql).not.toMatch(/ghp_|github_pat_|sk_live|service_role/);
+    const profileSql = await readFile(
+      path.join(process.cwd(), "supabase/migrations/20261222180000_profile_onboarding.sql"),
+      "utf8",
+    );
+    expect(profileSql).toContain("add column if not exists full_name");
+    expect(profileSql).toContain("onboarding_completed_at = coalesce(verified_at, now())");
+    expect(profileSql.toLowerCase()).toContain("enable row level security");
+    expect(profileSql).not.toMatch(/ghp_|github_pat_|sk_live/);
     const vercel = JSON.parse(await readFile(path.join(process.cwd(), "vercel.json"), "utf8")) as {
       crons: { path: string; schedule: string }[];
     };

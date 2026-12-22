@@ -81,8 +81,8 @@ export function BoardTable({
                 </span>
               </td>
               <td className="program">
-                <span className="clip" title={row.program?.name ?? ""}>
-                  {row.program?.name ?? "not set"}
+                <span className="clip" title={row.programLabel ?? row.program?.name ?? ""}>
+                  {row.programLabel ?? row.program?.name ?? "not set"}
                 </span>
               </td>
               <td className="endorse-cell">
