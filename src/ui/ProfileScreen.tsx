@@ -2,15 +2,148 @@
 
 import { useEffect, useState } from "react";
 import { withBasePath } from "@/basePath";
-import { getLeaderboard, getProfile, toggleEndorse } from "@/ui/api";
+import { ApiError, getLeaderboard, getProfile, toggleEndorse } from "@/ui/api";
+import { Avatar } from "@/ui/Avatar";
 import { findRow, sameLogin } from "@/ui/board";
+import { EndorseButton } from "@/ui/EndorseButton";
+import { dayStamp, formatNum, personName, plural } from "@/ui/format";
 import { Frame } from "@/ui/Frame";
-import { dayStamp, orUnset, personName } from "@/ui/format";
-import { ScoreBreakdown } from "@/ui/guide";
+import { SCORE_ICONS, ScoreBreakdown } from "@/ui/guide";
+import { GitHubIcon, GlobeIcon, LinkedInIcon, XIcon } from "@/ui/icons";
 import { Notice } from "@/ui/Notice";
 import { ShareButton } from "@/ui/ShareButton";
-import type { PublicProfile } from "@/ui/types";
+import type { NamedSlug, PublicProfile } from "@/ui/types";
 import { useViewer } from "@/ui/viewer";
+
+function Socials({ profile }: { profile: PublicProfile }) {
+  const name = personName(profile.contributor);
+  const links = [
+    { href: profile.contributor.githubUrl, label: "GitHub", Icon: GitHubIcon },
+    { href: profile.xUrl, label: "X", Icon: XIcon },
+    { href: profile.linkedinUrl, label: "LinkedIn", Icon: LinkedInIcon },
+    { href: profile.websiteUrl, label: "Website", Icon: GlobeIcon },
+  ];
+  return (
+    <ul className="socials">
+      {links.map(({ href, label, Icon }) =>
+        href ? (
+          <li key={label}>
+            <a className="icon-btn" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${name} on ${label}`} title={label}>
+              <Icon size={17} />
+            </a>
+          </li>
+        ) : null,
+      )}
+    </ul>
+  );
+}
+
+function Placement({ program, faculty, label }: { program: NamedSlug | null; faculty: NamedSlug | null; label: string }) {
+  if (!program && !faculty) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {program?.name ?? faculty?.name}
+        {program && faculty ? <span>{faculty.name}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
+export function ProfileCard({
+  profile,
+  rank,
+  mine,
+  canEndorse,
+  pending,
+  onEndorse,
+}: {
+  profile: PublicProfile;
+  rank: { rank: number; total: number } | null;
+  mine: boolean;
+  canEndorse: boolean;
+  pending: boolean;
+  onEndorse: () => void;
+}) {
+  const name = personName(profile.contributor);
+  const fetched = dayStamp(profile.stats.fetchedAt);
+  const caps = [
+    profile.stats.starsCapped ? "Stars" : null,
+    profile.stats.mergedPrsCapped ? "Merged PRs" : null,
+    profile.stats.commitsCapped ? "Commits" : null,
+  ].filter((item): item is string => Boolean(item));
+  const stats = [
+    { id: "stars", label: "Stars", value: profile.stats.stars },
+    { id: "mergedPrs", label: "Merged PRs", value: profile.stats.mergedPrs },
+    { id: "commits", label: "Commits", value: profile.stats.commits },
+    { id: "elo", label: "ELO", value: profile.elo },
+  ] as const;
+
+  return (
+    <article className="card profile">
+      <header className="profile-head">
+        <Avatar contributor={profile.contributor} size={104} />
+        <div className="profile-id">
+          <h1>{name}</h1>
+          <p className="handle">@{profile.contributor.login}</p>
+          <Socials profile={profile} />
+        </div>
+        <div className="profile-rank">
+          {rank ? (
+            <>
+              <span className="rank-big">#{rank.rank}</span>
+              <span className="field-hint">of {plural(rank.total, "student")}, all time</span>
+            </>
+          ) : null}
+        </div>
+      </header>
+      <dl className="placements">
+        <Placement label="Program" program={profile.program} faculty={profile.faculty} />
+        <Placement label="Second program" program={profile.secondaryProgram ?? null} faculty={profile.secondaryFaculty ?? null} />
+      </dl>
+      <ul className="stats">
+        {stats.map((stat) => {
+          const Icon = SCORE_ICONS[stat.id];
+          return (
+            <li key={stat.id}>
+              <span className="stat-label">
+                <Icon size={15} />
+                {stat.label}
+              </span>
+              <span className="stat-value">{stat.id === "elo" ? stat.value : formatNum(stat.value)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <section aria-labelledby="score-heading">
+        <h2 id="score-heading">Score breakdown</h2>
+        <ScoreBreakdown breakdown={profile.breakdown} score={profile.score} />
+        <p className="field-hint">
+          {fetched ? `GitHub numbers fetched ${fetched}.` : "GitHub numbers have not been fetched yet. They refresh once a night."}
+          {caps.length > 0 ? ` ${caps.join(", ")} hit a GitHub cap, so the count is short.` : ""}
+        </p>
+      </section>
+      <footer className="profile-acts">
+        <EndorseButton
+          count={profile.endorse.count}
+          endorsed={profile.endorse.endorsedByMe}
+          canEndorse={canEndorse}
+          mine={mine}
+          name={name}
+          pending={pending}
+          onEndorse={onEndorse}
+        />
+        <ShareButton url={profile.share.url} name={name} wide />
+        {mine ? (
+          <a className="btn btn-dark btn-sm" href={withBasePath("/signed-in")}>
+            Edit profile
+          </a>
+        ) : null}
+      </footer>
+    </article>
+  );
+}
 
 export function ProfileScreen({ login }: { login: string }) {
   const viewer = useViewer();
@@ -67,88 +200,39 @@ export function ProfileScreen({ login }: { login: string }) {
     }
   }
 
-  const name = profile ? personName(profile.contributor) : login;
-  const caps = profile
-    ? [
-        profile.stats.starsCapped ? "stars" : null,
-        profile.stats.mergedPrsCapped ? "merged prs" : null,
-        profile.stats.commitsCapped ? "commits" : null,
-      ].filter((item): item is string => Boolean(item))
-    : [];
-  const fetched = dayStamp(profile?.stats.fetchedAt ?? null);
   const me = viewer.state === "signedIn" ? viewer.me : null;
   const mine = sameLogin(me?.login, login);
-  const canEndorse = Boolean(me?.verified) && !mine;
+  const missing = error instanceof ApiError && error.status === 404;
 
   return (
     <Frame current={null}>
-      <div className="sheet-head">
-        <h1 className="sheet-title">{name}</h1>
-        {profile && name !== profile.contributor.login ? <p className="cite">{profile.contributor.login}</p> : null}
-      </div>
-      <div className="sheet-body">
-        {!profile && !error ? (
-          <p className="note" role="status" aria-busy="true">
-            Loading the profile…
-          </p>
-        ) : null}
+      <div className="profile-wrap">
+        <a className="back" href={withBasePath("/leaderboard")}>
+          Leaderboard
+        </a>
         {profile ? (
-          <>
-            <div className="callout" data-kind="ranked">
-              {rank ? (
-                <p className="standing">
-                  <span className="cap">{mine ? "your rank" : "rank"}</span>
-                  <span className="rank-big">#{rank.rank}</span>
-                  <span>
-                    of {rank.total} {rank.total === 1 ? "student" : "students"}, all time
-                  </span>
-                </p>
-              ) : (
-                <p>Rank is not available right now.</p>
-              )}
-              <a href={withBasePath("/")}>see the board</a>
-            </div>
-            <dl className="about">
-              <div>
-                <dt>faculty</dt>
-                <dd>{orUnset(profile.faculty?.name)}</dd>
-              </div>
-              <div>
-                <dt>program</dt>
-                <dd>{orUnset(profile.programLabel ?? profile.program?.name)}</dd>
-              </div>
-            </dl>
-            <h2 className="sub">score</h2>
-            <ScoreBreakdown breakdown={profile.breakdown} score={profile.score} />
-            <p className="cite">
-              {fetched ? `GitHub numbers fetched ${fetched}.` : "GitHub numbers have not been fetched yet. They refresh once a night."}
-            </p>
-            {caps.length > 0 ? (
-              <p className="note">{caps.join(", ")} hit a GitHub cap, so the count is short.</p>
-            ) : null}
-            <p className="actions">
-              {canEndorse ? (
-                <button
-                  type="button"
-                  className="textbtn cta endorse"
-                  aria-pressed={profile.endorse.endorsedByMe}
-                  disabled={pending}
-                  onClick={() => void onEndorse()}
-                >
-                  <span className="verb">{profile.endorse.endorsedByMe ? "endorsed, undo" : "endorse"}</span>
-                </button>
-              ) : null}
-              <ShareButton url={profile.share.url} />
-              <a href={profile.contributor.githubUrl} target="_blank" rel="noopener noreferrer">
-                github
-              </a>
-            </p>
-            {viewer.state === "signedOut" || (me && !me.verified && !mine) ? (
-              <p className="cite">Sign in and verify your @uwo.ca email to endorse.</p>
-            ) : null}
-          </>
-        ) : null}
-        <Notice error={error} />
+          <ProfileCard
+            profile={profile}
+            rank={rank}
+            mine={mine}
+            canEndorse={Boolean(me?.verified)}
+            pending={pending}
+            onEndorse={() => void onEndorse()}
+          />
+        ) : missing ? (
+          <div className="card empty">
+            <h1>@{login} is not on the board</h1>
+            <p>Only students with a verified @uwo.ca email have a profile here.</p>
+          </div>
+        ) : error ? null : (
+          <div className="card profile" role="status" aria-busy="true">
+            <span className="sr">Loading the profile for {login}</span>
+            <i className="skeleton" style={{ width: 104, height: 104, borderRadius: "50%" }} />
+            <i className="skeleton" style={{ width: "45%", height: 30, marginTop: 24 }} />
+            <i className="skeleton" style={{ height: 88, marginTop: 24 }} />
+          </div>
+        )}
+        {missing ? null : <Notice error={error} />}
       </div>
     </Frame>
   );

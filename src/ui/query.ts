@@ -2,7 +2,7 @@ export const PERIODS = [
   { id: "7d", label: "7 days" },
   { id: "30d", label: "30 days" },
   { id: "1y", label: "1 year" },
-  { id: "all", label: "all time" },
+  { id: "all", label: "All time" },
 ] as const;
 
 export function boardHref(next: { period: string; faculty: string; program: string }): string {
@@ -11,7 +11,7 @@ export function boardHref(next: { period: string; faculty: string; program: stri
   if (next.faculty) params.set("faculty", next.faculty);
   if (next.program) params.set("program", next.program);
   const query = params.toString();
-  return query ? `/?${query}` : "/";
+  return query ? `/leaderboard?${query}` : "/leaderboard";
 }
 
 export function leaderboardPath(period: string | null, faculty: string | null, program: string | null): string {

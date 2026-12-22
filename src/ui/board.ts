@@ -4,7 +4,7 @@ export type Viewer =
   | { state: "loading" }
   | { state: "signedOut" }
   | { state: "signedIn"; me: MyAccount }
-  | { state: "unknown" };
+  | { state: "unknown"; error?: unknown };
 
 export type Standing =
   | { kind: "loading" }
