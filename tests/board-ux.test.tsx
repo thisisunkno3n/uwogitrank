@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { rankScore } from "@/domain/score";
-import { joinSteps, JoinSteps } from "@/ui/AccountScreen";
 import { emptyKind, filterRows, findRow, hasFilters, splitPodium, standing, type Viewer } from "@/ui/board";
-import { BoardTitle, countLine } from "@/ui/BoardScreen";
+import { BoardHead, countLine } from "@/ui/BoardScreen";
 import { BoardTable } from "@/ui/BoardTable";
 import { EmptyState, ScoreBreakdown, ScoreGuide, StandingCallout } from "@/ui/guide";
 import { Podium } from "@/ui/Podium";
@@ -52,11 +51,11 @@ describe("score explainer", () => {
     const breakdown = { stars: 842, mergedPrs: 37, commits: 1204, endorsements: 12, elo: 1280, baselineOn: null, windowStart: null };
     const lines = scoreLines(breakdown);
     expect(lines.map((line) => [line.label, line.points])).toEqual([
-      ["stars", 8420],
-      ["merged prs", 185],
-      ["commits", 1204],
-      ["endorsements", 36],
-      ["elo", 40],
+      ["Stars", 8420],
+      ["Merged PRs", 185],
+      ["Commits", 1204],
+      ["Endorsements", 36],
+      ["ELO", 40],
     ]);
     expect(scoreTotal(lines)).toBe(9885);
     expect(scoreTotal(lines)).toBe(rankScore(breakdown));
@@ -69,17 +68,16 @@ describe("score explainer", () => {
         score={53}
       />,
     );
-    for (const text of ["stars", "merged prs", "commits", "endorsements", "elo", ">30<", ">10<", ">53<", "× 10", "× 5"]) {
+    for (const text of ["Stars", "Merged PRs", "Commits", "Endorsements", "ELO", ">30<", ">10<", ">53<", "× 10", "× 5"]) {
       expect(html).toContain(text);
     }
   });
 
   it("explains the formula and the periods in how scores work", () => {
     const html = renderToStaticMarkup(<ScoreGuide />);
-    expect(html).toContain("how scores work");
     expect(html).toContain("× 10");
     expect(html).toContain("× 3");
-    expect(html).toContain("(elo - 1200) × 0.5");
+    expect(html).toContain("(ELO - 1200) × 0.5");
     expect(html).toContain("nightly snapshot");
   });
 });
@@ -106,20 +104,17 @@ describe("finding students", () => {
 });
 
 describe("your standing", () => {
-  it("asks signed out visitors to sign in with github", () => {
+  it("leaves joining to the header when signed out", () => {
     const result = standing({ state: "signedOut" }, rows, false);
     expect(result).toEqual({ kind: "signedOut" });
-    const html = renderToStaticMarkup(<StandingCallout standing={result} />);
-    expect(html).toContain('href="/lab/uwogitrank/api/auth/github"');
-    expect(html).toContain("sign in with github");
-    expect(html).toContain("@uwo.ca");
+    expect(renderToStaticMarkup(<StandingCallout standing={result} />)).toBe("");
   });
 
-  it("sends unverified students to the me page", () => {
+  it("sends unverified students back to onboarding", () => {
     const result = standing(signedIn(account({ verified: false })), rows, false);
     expect(result).toEqual({ kind: "unverified", login: "alexchen" });
     const html = renderToStaticMarkup(<StandingCallout standing={result} />);
-    expect(html).toContain('href="/lab/uwogitrank/signed-in"');
+    expect(html).toContain('href="/lab/uwogitrank/join"');
     expect(html).toContain("Verify your @uwo.ca email");
   });
 
@@ -127,9 +122,8 @@ describe("your standing", () => {
     const result = standing(signedIn(account()), rows, false);
     expect(result).toEqual({ kind: "ranked", login: "alexchen", rank: 3, total: 3, score: 120 });
     const html = renderToStaticMarkup(<StandingCallout standing={result} />);
-    expect(html).toContain("your rank");
     expect(html).toContain('<span class="rank-big">#3</span>');
-    expect(html).toContain("of 3 students, score 120");
+    expect(html).toContain("Your rank of 3 students, with 120 points");
   });
 
   it("explains when filters hide you", () => {
@@ -153,7 +147,7 @@ describe("board table", () => {
     );
     expect(html.match(/class="is-me"/g)?.length).toBe(1);
     expect(html).toContain('aria-current="true"');
-    expect(html).toContain('<span class="you">you</span>');
+    expect(html).toContain('<span class="you">You</span>');
     expect(html.match(/aria-pressed/g)?.length).toBe(2);
     expect(html).toContain("You cannot endorse yourself.");
   });
@@ -161,7 +155,7 @@ describe("board table", () => {
   it("shows endorsement counts without buttons when you cannot endorse", () => {
     const html = renderToStaticMarkup(<BoardTable rows={rows} pendingLogin={null} onEndorse={() => undefined} />);
     expect(html).not.toContain("aria-pressed");
-    expect(html).toContain("Sign in and verify your @uwo.ca email to endorse.");
+    expect(html).toContain("Join and verify your @uwo.ca email to endorse.");
   });
 
   it("explains every column in a tooltip", () => {
@@ -187,32 +181,9 @@ describe("empty states", () => {
     expect(html).toContain("Nobody is on the board yet.");
     expect(html).toContain("nightly refresh");
     expect(html).not.toContain("<tr");
-    expect(renderToStaticMarkup(<EmptyState kind="filters" query="" />)).toContain("show everyone");
+    expect(renderToStaticMarkup(<EmptyState kind="filters" query="" />)).toContain("Show everyone");
     expect(renderToStaticMarkup(<EmptyState kind="search" query=" zz " />)).toContain("No student matches \u201czz\u201d.");
     expect(renderToStaticMarkup(<EmptyState kind="none" query="" />)).toBe("");
-  });
-});
-
-describe("me page steps", () => {
-  it("lists the three steps to join, all open when signed out", () => {
-    const steps = joinSteps(null);
-    expect(steps.map((step) => [step.id, step.done])).toEqual([
-      ["github", false],
-      ["email", false],
-      ["program", false],
-    ]);
-    const html = renderToStaticMarkup(<JoinSteps steps={steps} />);
-    expect(html).toContain("sign in with github");
-    expect(html).toContain("verify your @uwo.ca email");
-  });
-
-  it("marks finished steps for a verified student", () => {
-    expect(joinSteps(account()).every((step) => step.done)).toBe(true);
-    expect(joinSteps(account({ verified: false, facultySlug: null, programSlug: null })).map((step) => step.done)).toEqual([
-      true,
-      false,
-      false,
-    ]);
   });
 });
 
@@ -236,11 +207,11 @@ describe("podium", () => {
     const html = renderToStaticMarkup(
       <Podium rows={rows} myLogin="alexchen" canEndorse pendingLogin={null} onEndorse={() => undefined} />,
     );
-    expect(html).toContain('aria-label="top three"');
+    expect(html).toContain('aria-label="Top three"');
     expect(html.match(/data-place="\d"/g)).toEqual(['data-place="1"', 'data-place="2"', 'data-place="3"']);
     expect(html).toContain('href="/lab/uwogitrank/u/octocat"');
     expect(html).toContain("@octocat");
-    expect(html).toContain(">900</span> pts");
+    expect(html).toContain("900 <span>pts</span>");
     expect(html.match(/aria-current="true"/g)?.length).toBe(1);
     expect(html.match(/aria-pressed/g)?.length).toBe(2);
     expect(renderToStaticMarkup(<Podium rows={[]} pendingLogin={null} onEndorse={() => undefined} />)).toBe("");
@@ -255,21 +226,15 @@ describe("podium", () => {
 
   it("shows a handle under every name in the list", () => {
     const html = renderToStaticMarkup(<BoardTable rows={rows} pendingLogin={null} onEndorse={() => undefined} />);
-    expect(html).toContain('<span class="handle clip">@hubot</span>');
-    expect(html).toContain('<span class="handle clip">@octocat</span>');
+    expect(html).toContain('<span class="handle">@hubot</span>');
+    expect(html).toContain('<span class="handle">@octocat</span>');
   });
 });
 
 describe("board heading", () => {
-  it("keeps the horse beside the Western Git Rank heading with a one line explainer", () => {
-    const html = renderToStaticMarkup(<BoardTitle />);
-    expect(html).toContain('<h1 class="sheet-title">Western Git Rank</h1>');
-    expect(html).not.toContain(">board</h1>");
-    expect(html).toContain('src="/lab/uwogitrank/mustang.png"');
-    expect(html).toContain("Western student GitHub rankings, scored by stars, merged PRs, commits, endorsements, and elo.");
-    const css = readFileSync("src/app/gitrank.css", "utf8");
-    expect(css).toMatch(/\.title-row \.sheet-title \{\s*line-height: normal;\s*position: relative;\s*top: 0\.5px;/);
-    expect(css).toMatch(/\.mustang \{[^}]*width: 288px;[^}]*height: 112px;/);
-    expect(css).toMatch(/\.mustang \{ width: 144px; height: 56px; \}/);
+  it("titles the page with a one line explainer", () => {
+    const html = renderToStaticMarkup(<BoardHead />);
+    expect(html).toContain("<h1>Leaderboard</h1>");
+    expect(html).toContain("Western student GitHub rankings, scored by stars, merged PRs, commits, endorsements, and ELO.");
   });
 });
