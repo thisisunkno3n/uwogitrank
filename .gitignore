@@ -1,0 +1,9 @@
+node_modules
+.next
+.local
+AGENTS.md
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+tsconfig.tsbuildinfo
