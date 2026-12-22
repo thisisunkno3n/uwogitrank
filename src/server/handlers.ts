@@ -95,28 +95,40 @@ export function handleGitHubStart(config: AppConfig, now: Date, request?: Reques
   return redirect(oauth.authorizationUrl(state), [stateCookie(config, state)]);
 }
 
-export async function handleGitHubCallback(
-  request: Request,
-  deps: AppDeps & { oauth?: GitHubOAuthClient },
-): Promise<Response> {
-  if (!deps.config.sessionSecret || !deps.config.githubClientId || !deps.config.githubClientSecret) {
+/** Cancel, expiry, and missing-code replies do not need the database. */
+export function earlyGitHubCallbackRedirect(request: Request, config: AppConfig, now: Date): Response | null {
+  if (!config.sessionSecret || !config.githubClientId || !config.githubClientSecret) {
     return joinErrorRedirect("oauth_unconfigured");
   }
   const url = new URL(request.url);
-  const clearState = [clearCookie(deps.config, STATE_COOKIE)];
+  const clearState = [clearCookie(config, STATE_COOKIE)];
   if (url.searchParams.get("error")) {
     return joinErrorRedirect("oauth_cancelled", clearState);
   }
   const state = url.searchParams.get("state") ?? "";
   const cookie = readCookie(request, STATE_COOKIE) ?? "";
-  const statePayload = readStatePayload(cookie, deps.config.sessionSecret, deps.now.getTime());
+  const statePayload = readStatePayload(cookie, config.sessionSecret, now.getTime());
   const stateOk = cookie.length > 0 && hashesMatch(cookie, state) && Boolean(statePayload);
   if (!stateOk) {
     return joinErrorRedirect("bad_state", clearState);
   }
+  if (!url.searchParams.get("code")) return joinErrorRedirect("missing_code", clearState);
+  return null;
+}
+
+export async function handleGitHubCallback(
+  request: Request,
+  deps: AppDeps & { oauth?: GitHubOAuthClient },
+): Promise<Response> {
+  const early = earlyGitHubCallbackRedirect(request, deps.config, deps.now);
+  if (early) return early;
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state") ?? "";
+  const cookie = readCookie(request, STATE_COOKIE) ?? "";
+  const statePayload = readStatePayload(cookie, deps.config.sessionSecret, deps.now.getTime());
   const nextPath = safeInternalPath(statePayload?.next) ?? "/signed-in";
   const code = url.searchParams.get("code");
-  if (!code) return joinErrorRedirect("missing_code", clearState);
+  if (!code) return joinErrorRedirect("missing_code", [clearCookie(deps.config, STATE_COOKIE)]);
   const oauth = deps.oauth ?? createGitHubOAuthClient(deps.config);
   const pendingToken = readCookie(request, PENDING_EMAIL_COOKIE);
   const pendingEmail =

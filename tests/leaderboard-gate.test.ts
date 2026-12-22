@@ -4,7 +4,7 @@ import { postgresClientOptions } from "@/db/createStore";
 import { DatabaseTimeoutError, withTimeout } from "@/db/timeout";
 import { isPubliclyListed } from "@/domain/profile";
 import { buildLeaderboard, getPublicProfile, toggleEndorsementForLogin, updateMyProfile } from "@/server/actions";
-import { handleGitHubCallback, handleLeaderboard } from "@/server/handlers";
+import { earlyGitHubCallbackRedirect, handleGitHubCallback, handleLeaderboard } from "@/server/handlers";
 import { respond } from "@/server/respond";
 import { addStudent, appDeps, authedRequest, NOW, testConfig } from "./helpers";
 import { handleOnboardingComplete } from "@/server/handlers";
@@ -133,6 +133,17 @@ describe("leaderboard onboarding gate", () => {
     );
     expect(cancelled.status).toBe(302);
     expect(cancelled.headers.get("location")).toBe("/lab/uwogitrank/join?error=oauth_cancelled");
+  });
+
+  it("redirects a cancelled GitHub sign in without opening the database", () => {
+    const config = testConfig({ GITHUB_CLIENT_ID: "id", GITHUB_CLIENT_SECRET: "secret" });
+    const cancelled = earlyGitHubCallbackRedirect(
+      new Request("http://localhost:3000/api/auth/github/callback?error=access_denied"),
+      config,
+      NOW,
+    );
+    expect(cancelled?.status).toBe(302);
+    expect(cancelled?.headers.get("location")).toBe("/lab/uwogitrank/join?error=oauth_cancelled");
   });
 });
 
